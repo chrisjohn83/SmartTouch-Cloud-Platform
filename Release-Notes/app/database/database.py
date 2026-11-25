@@ -10,12 +10,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / "data" / "release_notes.db"
 
-INITIAL_MIGRATION_PATH = (
+MIGRATIONS_PATH = (
     PROJECT_ROOT
     / "app"
     / "database"
     / "migrations"
-    / "001_initial_schema.sql"
 )
 
 
@@ -33,19 +32,59 @@ def connect(database_path: Path = DEFAULT_DATABASE_PATH) -> sqlite3.Connection:
 
 def initialize_database(
     database_path: Path = DEFAULT_DATABASE_PATH,
-    migration_path: Path = INITIAL_MIGRATION_PATH,
+    migrations_path: Path = MIGRATIONS_PATH,
 ) -> Path:
-    """Create the Phase 1 tables and indexes."""
+    """Apply database migrations in filename order."""
 
-    if not migration_path.exists():
-        raise FileNotFoundError(f"Migration file not found: {migration_path}")
+    if not migrations_path.exists():
+        raise FileNotFoundError(
+            f"Migrations directory not found: {migrations_path}"
+        )
 
-    schema = migration_path.read_text(encoding="utf-8")
+    migration_files = sorted(migrations_path.glob("*.sql"))
+
+    if not migration_files:
+        raise FileNotFoundError(
+            f"No migration files found in: {migrations_path}"
+        )
 
     with connect(database_path) as connection:
-        connection.executescript(schema)
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+        applied_versions = {
+            row["version"]
+            for row in connection.execute(
+                "SELECT version FROM schema_migrations"
+            )
+        }
+
+        for migration_file in migration_files:
+            version = migration_file.name
+
+            if version in applied_versions:
+                continue
+
+            schema = migration_file.read_text(encoding="utf-8")
+            connection.executescript(schema)
+            connection.execute(
+                """
+                INSERT INTO schema_migrations (version)
+                VALUES (?)
+                """,
+                (version,),
+            )
+
+        connection.commit()
 
     return database_path
+
 
 
 if __name__ == "__main__":

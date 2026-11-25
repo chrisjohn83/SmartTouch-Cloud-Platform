@@ -60,6 +60,14 @@ def test_raw_item_status_changes(tmp_path):
             "SELECT COUNT(*) FROM raw_items"
         ).fetchone()[0]
 
+        snapshots = connection.execute(
+            "SELECT title FROM raw_item_snapshots ORDER BY id"
+        ).fetchall()
+        assert [row["title"] for row in snapshots] == [
+            original["title"],
+            updated["title"],
+        ]
+
     assert first_status == "new"
     assert unchanged_status == "unchanged"
     assert updated_status == "updated"
