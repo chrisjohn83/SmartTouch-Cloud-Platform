@@ -1,0 +1,358 @@
+id: DOCS-3
+brief: briefs/DOCS-3.yaml
+output_type: deployment
+profile: deployment
+generated: '2026-12-11'
+strategy:
+  purpose: Let a service team release a change to an environment safely, prove it is healthy, and roll
+    it back fast when it is not.
+  reader_goal: Deploy a new version of a SmartTouch service to dev through the GitOps pipeline, verify
+    it, and roll it back if verification fails.
+  audience:
+  - developer
+  audience_assumptions:
+  - Service developers, release engineers, and on-call engineers.
+  - Often under time pressure; rollback must be findable in seconds.
+  reader_questions:
+  - What must be true before I deploy?
+  - What is the exact sequence for this environment?
+  - How do I know the deployment is healthy?
+  - How do I roll back right now?
+  - How do I promote to the next environment?
+  scope_in:
+  - Environments and access, a pre-deployment checklist, and the deployment procedure.
+  - Verification and health checks, promotion, rollback, and canary releases.
+  - Deployment troubleshooting written as a runbook.
+  scope_out:
+  - Internals of the CI/CD pipeline (one explanation page, linked).
+  - Installing developer tools (link to the installation guide).
+  - Writing service code or configuration reference (link to reference pages).
+  content_model: One explanation page for how deployment works, a pre-deployment checklist, then one task
+    page per action (deploy, verify, promote, roll back, canary) and a runbook-style troubleshooting page.
+    Rollback is reachable in one click from every deployment page.
+  voice_and_style:
+  - Name the target environment in every command and heading where it matters.
+  - Put a warning admonition before every step that deletes, overwrites, or restarts something.
+  - State the expected output and the time to wait for every verification step.
+  reuse:
+  - Environment names, URLs, and approval rules live in one table, linked from each task.
+  - Rollback steps are written once and linked, never copied into other pages.
+  success_measures:
+  - Time to roll back during an incident (ask on-call after incidents).
+  - Deployment incidents traced to missing or wrong documentation.
+  - SmartTouch answers "how do I roll back" with a citation to the rollback page.
+  maintenance:
+    owner_role: Platform team with the developer experience writer
+    review_cadence: monthly
+    triggers:
+    - Pipeline or GitOps change
+    - new environment
+    - incident review action item
+    owner: TODO-writer
+  target_release: TODO
+ia:
+  section:
+  - Deploy and Release
+  folder: docs/developers/deploy-release
+  file_pattern: '{slug}.md'
+  max_nav_depth: 3
+  naming:
+  - Task titles start with a verb ("Deploy a service", "Roll back a deployment").
+  - Keep the existing how-to-*.md file names so links and RAG citations stay stable.
+  linking:
+  - Every deployment task page links to the rollback page.
+  - The troubleshooting page links each symptom to the task where it occurs.
+  - The explanation page links to every task page.
+  required_links:
+  - how-to-rollback
+  pages:
+  - path: docs/developers/deploy-release/how-to-deploy-service.md
+    include: true
+    title: How do I deploy a service?
+    role: task
+    sequence: null
+    purpose: Release a new version of a service to one environment.
+    outline:
+    - Prerequisites
+    - Steps
+    - Validation
+    - Roll back
+    - Troubleshooting
+    covers:
+    - Update the image tag in the service's smarttouch.yaml
+    - Open and merge a pull request to trigger the pipeline
+    - Monitor the rollout with stctl status --env dev
+    - Verify the deployment with stctl remote-access probe
+    nav:
+      status: excluded
+      location: &id001
+      - Deploy and Release
+      label: How do I deploy a service?
+    metadata:
+      persona:
+      - developer
+      task:
+      - deployment
+      - remote-access
+      tags:
+      - deployment
+      - github-actions
+      - argo-cd
+      - ssd
+      - remote-access
+      part-of: deploy-release
+      owner: developer-experience-team
+      review-cadence: quarterly
+    retrieval_questions:
+    - How do I deploy a service on SmartTouch?
+    - How do I deploy the Remote Access Service?
+    - How do I trigger a deployment with GitHub Actions?
+    - How does Argo CD deploy my service?
+    links_to:
+    - docs/developers/deploy-release/how-to-rollback.md
+    source: brief
+  - path: docs/developers/deploy-release/how-to-rollback.md
+    include: true
+    title: How do I roll back a deployment?
+    role: task
+    sequence: null
+    purpose: Return a service to its last known-good version quickly.
+    outline:
+    - When to roll back
+    - Prerequisites
+    - Steps
+    - Validation
+    - Troubleshooting
+    covers:
+    - Roll back by reverting the pull request or with stctl rollback
+    nav:
+      status: excluded
+      location: *id001
+      label: How do I roll back a deployment?
+    metadata:
+      persona:
+      - developer
+      task:
+      - deployment
+      - remote-access
+      tags:
+      - rollback
+      - deployment
+      - argo-cd
+      - remote-access
+      - incident
+      part-of: deploy-release
+      owner: developer-experience-team
+      review-cadence: quarterly
+    retrieval_questions:
+    - How do I roll back a deployment on SmartTouch?
+    - How do I revert the Remote Access Service to the previous version?
+    - How do I undo a bad deployment?
+    - What is the fastest way to roll back on SmartTouch?
+    links_to: []
+    source: brief
+  - path: docs/developers/deploy-release/how-deployment-works.md
+    include: false
+    title: How deployment works
+    role: explanation
+    sequence: null
+    purpose: Explain the pipeline from merge to running service so the tasks make sense.
+    outline:
+    - Overview
+    - Pipeline stages
+    - Environments
+    - Related tasks
+    covers: []
+    nav:
+      status: excluded
+      location: *id001
+      label: How deployment works
+    metadata:
+      persona: &id002
+      - developer
+      - release-engineer
+      task: []
+      tags: []
+      part-of: deploy-release
+      owner: TODO-writer
+      review-cadence: monthly
+    retrieval_questions:
+    - How do I how deployment works?
+    links_to: []
+    source: suggested by the deployment guide template (recommended)
+  - path: docs/developers/deploy-release/before-you-deploy.md
+    include: false
+    title: Before you deploy
+    role: task
+    sequence: null
+    purpose: Check access, approvals, and health before starting a deployment.
+    outline:
+    - Prerequisites
+    - Checklist
+    - Next steps
+    covers: []
+    nav:
+      status: excluded
+      location: *id001
+      label: Before you deploy
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: deploy-release
+      owner: TODO-writer
+      review-cadence: monthly
+    retrieval_questions:
+    - How do I before you deploy?
+    links_to: []
+    source: suggested by the deployment guide template (recommended)
+  - path: docs/developers/deploy-release/how-to-verify-deployment.md
+    include: false
+    title: Verify a deployment
+    role: task
+    sequence: null
+    purpose: Confirm a deployment is healthy with defined checks and wait times.
+    outline:
+    - Prerequisites
+    - Steps
+    - Validation
+    - Roll back
+    covers: []
+    nav:
+      status: excluded
+      location: *id001
+      label: Verify a deployment
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: deploy-release
+      owner: TODO-writer
+      review-cadence: monthly
+    retrieval_questions:
+    - How do I verify a deployment?
+    links_to: []
+    source: suggested by the deployment guide template
+  - path: docs/developers/deploy-release/how-to-promote.md
+    include: false
+    title: Promote to the next environment
+    role: task
+    sequence: null
+    purpose: Move a verified release from one environment to the next.
+    outline:
+    - Prerequisites
+    - Steps
+    - Validation
+    - Roll back
+    - Troubleshooting
+    covers: []
+    nav:
+      status: excluded
+      location: *id001
+      label: Promote to the next environment
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: deploy-release
+      owner: TODO-writer
+      review-cadence: monthly
+    retrieval_questions:
+    - How do I promote to the next environment?
+    links_to: []
+    source: existing page, not in this brief; suggested by the deployment guide template
+  - path: docs/developers/deploy-release/how-to-canary-deployment.md
+    include: false
+    title: Run a canary deployment
+    role: task
+    sequence: null
+    purpose: Release to a slice of traffic, observe, then promote or cancel.
+    outline:
+    - Prerequisites
+    - Steps
+    - Validation
+    - Roll back
+    - Troubleshooting
+    covers: []
+    nav:
+      status: excluded
+      location: *id001
+      label: Run a canary deployment
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: deploy-release
+      owner: TODO-writer
+      review-cadence: monthly
+    retrieval_questions:
+    - How do I run a canary deployment?
+    links_to: []
+    source: existing page, not in this brief; suggested by the deployment guide template
+  - path: docs/developers/deploy-release/troubleshoot-deployments.md
+    include: false
+    title: Troubleshoot deployments
+    role: troubleshooting
+    sequence: null
+    purpose: Diagnose and fix failed or stuck deployments, runbook style.
+    outline:
+    - Symptom
+    - Cause
+    - Resolution
+    covers: []
+    nav:
+      status: excluded
+      location: *id001
+      label: Troubleshoot deployments
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: deploy-release
+      owner: TODO-writer
+      review-cadence: monthly
+    retrieval_questions:
+    - How do I troubleshoot deployments?
+    links_to: []
+    source: suggested by the deployment guide template (recommended)
+  possible_duplicates:
+  - page: docs/developers/deploy-release/how-to-verify-deployment.md
+    similar_to: docs/developers/get-started/windows-deployment-api/03-verify-deployment.md
+    title: Verify the deployment
+    similarity: 0.9
+review:
+  decision: pending
+  reviewers:
+    content_lead: ''
+    writer: TODO-writer
+    sme: TODO-sme
+  checklist:
+  - item: Environments, approvals, and access rules are confirmed by the SME.
+    area: strategy
+    done: false
+  - item: Rollback is in scope and can be reached in one click from every deployment page.
+    area: strategy
+    done: false
+  - item: Risky steps are identified so they get warnings.
+    area: strategy
+    done: false
+  - item: Success measures include rollback time or incident follow-up.
+    area: strategy
+    done: false
+  - item: The section appears in the published navigation (not excluded in mkdocs.yml).
+    area: ia
+    done: false
+  - item: The page set covers deploy, verify, roll back, and troubleshoot.
+    area: ia
+    done: false
+  - item: Explanation is separated from tasks.
+    area: ia
+    done: false
+  - item: Every acceptance criterion (must_cover) is assigned to a page.
+    area: ia
+    done: false
+  - item: Existing file names are kept, or redirects are planned.
+    area: ia
+    done: false
+  changes: []
+  notes: ''

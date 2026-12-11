@@ -1,0 +1,458 @@
+"""docflow command line. Run from the repository root: `python -m docflow <command> ...`."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import brief as briefs
+from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
+from . import plan as plans
+from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
+from .jira import Jira, JiraError
+from .openapi import load_all
+from .rag import RagClient, RagError
+
+
+def _root(args) -> Path:
+    return Path(args.root).resolve()
+
+
+def _emit(title: str, findings: list[Finding], out: str | None = None) -> str:
+    markdown = render_findings(title, findings)
+    print(markdown)
+    write_step_summary(markdown)
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        with open(out, "a", encoding="utf-8") as handle:
+            handle.write(markdown + "\n")
+    return markdown
+
+
+def _rag(args) -> RagClient | None:
+    if getattr(args, "no_rag", False):
+        return None
+    try:
+        return RagClient(args.rag_url)
+    except RagError:
+        return None
+
+
+def _resolve_brief(root: Path, ref: str) -> Path:
+    path = Path(ref)
+    if path.suffix == ".yaml":
+        return path if path.is_absolute() else root / path
+    return briefs.brief_path(root, ref)
+
+
+# --- commands ---------------------------------------------------------------
+
+def cmd_brief_new(args) -> int:
+    root = _root(args)
+    path = briefs.brief_path(root, args.key)
+    if path.exists():
+        print(f"{path.relative_to(root)} already exists; leaving it as is")
+        return 0
+    briefs.save(path, briefs.scaffold(args.key, args.title, args.owner, args.sme, args.jira_url, args.profile))
+    print(f"created {path.relative_to(root)}")
+    return 0
+
+
+def cmd_brief_validate(args) -> int:
+    root = _root(args)
+    if args.files:
+        paths = [_resolve_brief(root, f) for f in args.files]
+    elif args.changed_from:
+        paths = [root / f for f in changed_files(args.changed_from, root)
+                 if f.startswith(briefs.BRIEFS_DIR + "/") and f.endswith(".yaml")]
+    else:
+        paths = briefs.find_briefs(root)
+    findings: list[Finding] = []
+    for path in paths:
+        rel = path.relative_to(root).as_posix()
+        try:
+            data = briefs.load(path)
+        except Exception as error:
+            findings.append(Finding("error", f"cannot read brief: {error}", rel))
+            continue
+        findings += briefs.validate(data, root, require_ready=args.require_ready, where=rel)
+    _emit(f"Brief validation ({len(paths)} brief(s))", findings, args.out)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_evidence(args) -> int:
+    root = _root(args)
+    path = _resolve_brief(root, args.brief)
+    data = briefs.load(path)
+    data, notes = evidence.gather(data, root, _rag(args), per_query=args.per_query)
+    briefs.save(path, data)
+    findings = briefs.validate(data, root, where=path.relative_to(root).as_posix())
+    summary = evidence.summary_markdown(data, notes, findings)
+    print(summary)
+    write_step_summary(summary)
+    if args.pr_body:
+        Path(args.pr_body).write_text(summary, encoding="utf-8")
+    return 0
+
+
+def cmd_plan(args) -> int:
+    root = _root(args)
+    brief_file = _resolve_brief(root, args.key)
+    brief = briefs.load(brief_file)
+    path = plans.plan_path(root, brief["id"])
+    rel = path.relative_to(root).as_posix()
+    if args.plan_cmd == "new":
+        if path.exists() and not args.force:
+            print(f"{rel} already exists; use --force to regenerate (this discards review edits)")
+            return 1
+        plans.save(path, plans.generate(brief, root))
+        print(f"created {rel}")
+    data = plans.load(path)
+    findings = plans.validate(data, brief, root, require_approved=getattr(args, "require_approved", False), where=rel)
+    if args.plan_cmd in ("new", "review"):
+        view = plans.render_review(data, findings)
+        print(view)
+        write_step_summary(view)
+        if args.out:
+            Path(args.out).write_text(view, encoding="utf-8")
+        return 0
+    if args.plan_cmd == "validate":
+        _emit(f"Strategy and IA plan {rel}", findings, args.out)
+        return 1 if has_errors(findings) else 0
+    if args.plan_cmd == "start":
+        # Get started with drafting: requires approval, then syncs the brief and scaffolds pages.
+        findings = plans.validate(data, brief, root, require_approved=True, where=rel)
+        if has_errors(findings):
+            _emit("The plan is not approved yet; drafting cannot start", findings)
+            return 1
+        briefs.save(brief_file, plans.sync_brief(data, brief, root))
+        plans.fill_missing_links(data)
+        plans.save(path, data)
+        created = plans.scaffold(data, root)
+        snippet = plans.nav_snippet(data)
+        summary = ("### Drafting started from the approved plan\n\n"
+                   + (f"Created skeleton pages: {', '.join(f'`{c}`' for c in created)}\n\n" if created else "")
+                   + f"Brief `{brief_file.relative_to(root).as_posix()}` now lists {len(brief['pages'])} page(s).\n\n"
+                   + "Add these entries to `mkdocs.yml` nav (docflow does not edit it):\n\n```yaml\n" + snippet + "```\n")
+        print(summary)
+        write_step_summary(summary)
+        if args.out:
+            Path(args.out).write_text(summary, encoding="utf-8")
+        return 0
+    return 0
+
+
+def cmd_examples(args) -> int:
+    root = _root(args)
+    specs = sorted(str(p) for g in args.spec for p in root.glob(g))
+    operations = load_all(specs)
+    if args.files:
+        pages = [root / f for f in args.files]
+    elif args.changed_from:
+        pages = [root / f for f in changed_files(args.changed_from, root) if f.startswith("docs/") and f.endswith(".md")]
+    else:
+        pages = sorted((root / "docs").rglob("*.md"))
+    prefixes = tuple(args.prefix)
+    findings: list[Finding] = []
+    for page in pages:
+        if page.is_file():
+            for f in examples.check_page(page, operations, prefixes):
+                f.where = f.where.replace(root.as_posix() + "/", "")
+                findings.append(f)
+    _emit(f"API examples vs contract ({len(pages)} page(s), {len(operations)} operation(s))", findings, args.out)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_draft(args) -> int:
+    root = _root(args)
+    path = _resolve_brief(root, args.brief)
+    data = briefs.load(path)
+    problems = briefs.validate(data, root, require_ready=True, where=path.relative_to(root).as_posix())
+    if has_errors(problems):
+        _emit("Brief is not ready for drafting", problems)
+        return 1
+    if args.dry_run:
+        from . import plan as plans
+        plan_file = plans.plan_path(root, data["id"])
+        prompt, notes = draft.build_prompt(data, root, plan=plans.load(plan_file) if plan_file.is_file() else None)
+        print(prompt)
+        for f in notes:
+            print(f.line(), file=sys.stderr)
+        return 0
+    completion = Path(args.completion).read_text(encoding="utf-8") if args.completion else None
+    try:
+        result, provenance = draft.run(data, root, model=args.model, completion=completion)
+    except draft.DraftError as error:
+        report = render_findings(f"Draft for {data['id']} rejected: {error}", error.findings)
+        print(report, file=sys.stderr)
+        write_step_summary(report)
+        if args.pr_body:
+            Path(args.pr_body).write_text(report, encoding="utf-8")
+        return 1
+    data.setdefault("provenance", []).append(provenance)
+    briefs.save(path, data)
+    body = draft.pr_body(data, result, provenance)
+    print(body)
+    write_step_summary(body)
+    if args.pr_body:
+        Path(args.pr_body).write_text(body, encoding="utf-8")
+    return 0
+
+
+def cmd_eval(args) -> int:
+    root = _root(args)
+    changed = changed_files(args.changed_from, root) if args.changed_from else None
+    if args.brief:
+        paths = [_resolve_brief(root, args.brief)]
+    elif changed is not None:
+        paths = briefs.briefs_touching(root, changed, pages_only=True)
+    else:
+        paths = []
+    if not paths:
+        _emit("Draft evals (advisory)", [Finding("info", "no brief is linked to the pages in this PR")], args.out)
+        return 0
+    report, payload = [], []
+    judge_completion = Path(args.judge_completion).read_text(encoding="utf-8") if args.judge_completion else None
+    for path in paths:
+        data = briefs.load(path)
+        results = evals.run(data, root, args.changed_from, judge=args.judge,
+                            judge_completion=judge_completion, changed=changed)
+        report.append(evals.render(data, results))
+        payload.append(evals.to_json(data, results))
+    markdown = "\n".join(report)
+    print(markdown)
+    write_step_summary(markdown)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(markdown)
+    if args.json:
+        Path(args.json).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return 0  # advisory: never fails the build
+
+
+def _page_profile(root: Path, page: str, linked: dict[str, dict]) -> str | None:
+    """Profile from a linked brief, else front matter `docflow-profile`, else a path/tag guess."""
+    if page in linked:
+        return linked[page]["profile"]
+    meta, _ = read_front_matter((root / page).read_text(encoding="utf-8"))
+    if meta.get("docflow-profile"):
+        return str(meta["docflow-profile"])
+    hints = " ".join([page.lower()] + [str(t).lower() for t in (meta.get("tags") or []) + (meta.get("task") or [])])
+    if "rollback" in hints or "deploy" in hints:
+        return "deployment"
+    if "install" in hints or "set-up" in hints or "setup" in hints:
+        return "installation"
+    if "troubleshoot" in hints:
+        return "troubleshooting"
+    return None
+
+
+def cmd_guard(args) -> int:
+    """Guardrails on lines added by a PR (stage `pr`). Blocking rules fail the command."""
+    root = _root(args)
+    files = args.files or [f for f in changed_files(args.changed_from, root) if f.startswith("docs/") and f.endswith(".md")]
+    linked: dict[str, dict] = {}
+    support_by_page: dict[str, str] = {}
+    for path in briefs.find_briefs(root):
+        try:
+            data = briefs.load(path)
+        except Exception:
+            continue
+        text = evals.support_text(data, root)
+        for page in data.get("pages") or []:
+            linked[page["path"]] = data
+            support_by_page[page["path"]] = text
+    findings: list[Finding] = []
+    for page in files:
+        if not (root / page).is_file():
+            continue
+        new = (root / page).read_text(encoding="utf-8")
+        old = evals.previous_version(root, page, args.changed_from) if args.changed_from else None
+        findings += guardrails.check_page(page, new, old, stage="pr", profile=_page_profile(root, page, linked),
+                                          support=support_by_page.get(page, ""))
+    _emit(f"Guardrails on changed lines ({len(files)} page(s))", findings, args.out)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_eval_suite(args) -> int:
+    report, ok = golden.run_suite()
+    print(report)
+    write_step_summary(report)
+    return 0 if ok else 1
+
+
+def cmd_calibration(args) -> int:
+    report = golden.calibration_report(Path(args.file))
+    print(report)
+    write_step_summary(report)
+    return 0
+
+
+def cmd_touched(args) -> int:
+    root = _root(args)
+    files = changed_files(args.changed_from, root)
+    keys = [briefs.load(p)["id"] for p in briefs.briefs_touching(root, files, pages_only=args.pages_only)]
+    print(json.dumps(keys))
+    return 0
+
+
+def cmd_verify(args) -> int:
+    root = _root(args)
+    data = briefs.load(_resolve_brief(root, args.brief))
+    findings, urls = verify.check_live(data, args.site_url, attempts=args.attempts, wait=args.wait)
+    rag_result: dict = {}
+    rag = _rag(args)
+    if rag is None:
+        findings.append(Finding("warning", "RAG citation check skipped (no RAG_URL)"))
+    else:
+        rag_findings, rag_result = verify.check_citation(data, rag)
+        findings += rag_findings
+    _emit(f"Post-publish verification for {data['id']}", findings, args.out)
+    text = verify.report(data, urls, rag_result, findings)
+    if args.report:
+        Path(args.report).write_text(text, encoding="utf-8")
+    jira = Jira()
+    try:
+        jira.comment(data["id"], text)
+        if not has_errors(findings) and args.transition:
+            jira.transition(data["id"], "verified")
+    except JiraError as error:
+        print(f"jira: {error}", file=sys.stderr)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_jira(args) -> int:
+    jira = Jira()
+    try:
+        if args.jira_cmd == "comment":
+            text = Path(args.body_file).read_text(encoding="utf-8") if args.body_file else args.text
+            jira.comment(args.key, text)
+        elif args.jira_cmd == "transition":
+            print(jira.transition(args.key, args.to))
+        elif args.jira_cmd == "create":
+            text = Path(args.body_file).read_text(encoding="utf-8")
+            print(jira.create(args.project, args.summary, text, labels=args.label))
+    except JiraError as error:
+        print(f"jira: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_maintain(args) -> int:
+    root = _root(args)
+    stale = maintain.freshness(root)
+    gaps = maintain.coverage(root, tuple(args.spec))
+    risky = maintain.guardrail_scan(root)
+    _emit("Stale or unowned pages", stale, args.out)
+    _emit("Contract operations without a task page", gaps, args.out)
+    _emit("Guardrail issues in published pages", risky, args.out)
+    print(f"::notice::docflow maintain: {len(stale)} freshness, {len(gaps)} coverage, {len(risky)} guardrail finding(s)")
+    return 0
+
+
+# --- parser -----------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="docflow", description=__doc__)
+    parser.add_argument("--root", default=".", help="repository root (default: current directory)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    brief = sub.add_parser("brief", help="create or validate briefs").add_subparsers(dest="brief_cmd", required=True)
+    p = brief.add_parser("new", help="scaffold briefs/<KEY>.yaml")
+    p.add_argument("key"); p.add_argument("--title", required=True)
+    p.add_argument("--profile", default="user-guide", help="see docflow/profiles.yaml")
+    p.add_argument("--owner", default=""); p.add_argument("--sme", default=""); p.add_argument("--jira-url", default="")
+    p.set_defaults(func=cmd_brief_new)
+    p = brief.add_parser("validate", help="schema and consistency checks")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from")
+    p.add_argument("--require-ready", action="store_true"); p.add_argument("--out")
+    p.set_defaults(func=cmd_brief_validate)
+
+    p = sub.add_parser("evidence", help="gather candidate evidence into a brief")
+    p.add_argument("brief"); p.add_argument("--rag-url"); p.add_argument("--no-rag", action="store_true")
+    p.add_argument("--per-query", type=int, default=3); p.add_argument("--pr-body")
+    p.set_defaults(func=cmd_evidence)
+
+    plan_p = sub.add_parser("plan", help="content strategy and IA layer").add_subparsers(dest="plan_cmd", required=True)
+    p = plan_p.add_parser("new", help="propose plans/<KEY>.yaml from the brief and its template")
+    p.add_argument("key"); p.add_argument("--force", action="store_true"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("review", help="render the human review view (Markdown)")
+    p.add_argument("key"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("validate", help="check the plan; --require-approved before drafting")
+    p.add_argument("key"); p.add_argument("--require-approved", action="store_true"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("start", help="after approval: sync the brief, scaffold new pages, print nav entries")
+    p.add_argument("key"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser("examples", help="check API examples in Markdown against OpenAPI")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from")
+    p.add_argument("--spec", action="append", default=None, help="glob, repeatable (default: docs/openapi/v2/*.yaml)")
+    p.add_argument("--prefix", action="append", default=None, help="only check calls under this path, repeatable (default: /v2/)")
+    p.add_argument("--out")
+    p.set_defaults(func=cmd_examples)
+
+    p = sub.add_parser("draft", help="draft pages from an approved brief")
+    p.add_argument("brief"); p.add_argument("--model"); p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--completion", help="use a saved model reply instead of calling the API (testing)")
+    p.add_argument("--pr-body")
+    p.set_defaults(func=cmd_draft)
+
+    p = sub.add_parser("eval", help="advisory draft evals with scores")
+    p.add_argument("--brief"); p.add_argument("--changed-from"); p.add_argument("--out"); p.add_argument("--json")
+    p.add_argument("--judge", action="store_true", help="add the LLM rubric eval (needs ANTHROPIC_API_KEY)")
+    p.add_argument("--judge-completion", help="use a saved judge reply (testing)")
+    p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("guard", help="guardrails on changed lines; fails on blocking rules")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.set_defaults(func=cmd_guard)
+
+    p = sub.add_parser("eval-suite", help="run the golden cases that test the evals and guardrails")
+    p.set_defaults(func=cmd_eval_suite)
+
+    p = sub.add_parser("calibration", help="precision per rule from reviewer feedback")
+    p.add_argument("--file", default=str(Path(__file__).parent / "calibration.csv"))
+    p.set_defaults(func=cmd_calibration)
+
+    p = sub.add_parser("touched", help="print brief ids touched since a git ref, as JSON")
+    p.add_argument("--changed-from", required=True)
+    p.add_argument("--pages-only", action="store_true", help="ignore changes to the brief file itself")
+    p.set_defaults(func=cmd_touched)
+
+    p = sub.add_parser("verify", help="post-publish live page + RAG citation check")
+    p.add_argument("brief"); p.add_argument("--site-url", required=True); p.add_argument("--rag-url")
+    p.add_argument("--no-rag", action="store_true")
+    p.add_argument("--attempts", type=int, default=10); p.add_argument("--wait", type=float, default=30.0)
+    p.add_argument("--transition", action="store_true", help="move the Jira issue to Verified on success")
+    p.add_argument("--out"); p.add_argument("--report")
+    p.set_defaults(func=cmd_verify)
+
+    jira = sub.add_parser("jira", help="Jira helpers").add_subparsers(dest="jira_cmd", required=True)
+    p = jira.add_parser("comment"); p.add_argument("key"); p.add_argument("--text", default=""); p.add_argument("--body-file")
+    p.set_defaults(func=cmd_jira)
+    p = jira.add_parser("transition"); p.add_argument("key"); p.add_argument("--to", required=True)
+    p.set_defaults(func=cmd_jira)
+    p = jira.add_parser("create"); p.add_argument("--project", required=True); p.add_argument("--summary", required=True)
+    p.add_argument("--body-file", required=True); p.add_argument("--label", action="append")
+    p.set_defaults(func=cmd_jira)
+
+    p = sub.add_parser("maintain", help="freshness and coverage report")
+    p.add_argument("--spec", action="append", default=None); p.add_argument("--out")
+    p.set_defaults(func=cmd_maintain)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if getattr(args, "spec", "unset") is None:
+        args.spec = ["docs/openapi/v2/*.yaml"]
+    if getattr(args, "prefix", "unset") is None:
+        args.prefix = ["/v2/"]
+    if hasattr(args, "rag_url") and not args.rag_url:
+        args.rag_url = os.environ.get("RAG_URL")
+    return args.func(args)

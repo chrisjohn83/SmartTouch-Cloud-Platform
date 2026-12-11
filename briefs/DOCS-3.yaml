@@ -1,0 +1,49 @@
+id: DOCS-3
+title: Deploy a service and roll it back
+product: a service
+status: draft
+profile: deployment
+owner: TODO-writer
+sme: TODO-sme
+audience:
+- developer
+user_task: Deploy a new version of a SmartTouch service to dev through the GitOps pipeline, verify it,
+  and roll it back if verification fails.
+must_cover:
+- Update the image tag in the service's smarttouch.yaml
+- Open and merge a pull request to trigger the pipeline
+- Monitor the rollout with stctl status --env dev
+- Verify the deployment with stctl remote-access probe
+- Roll back by reverting the pull request or with stctl rollback
+target_release: TODO
+sources:
+- kind: file
+  path: docs/developers/deploy-release/how-to-rollback.md
+  locator: Goal
+pages:
+- path: docs/developers/deploy-release/how-to-deploy-service.md
+  action: update
+- path: docs/developers/deploy-release/how-to-rollback.md
+  action: update
+evidence:
+- id: E1
+  source: docs/developers/deploy-release/how-to-rollback.md
+  locator: Goal
+  claim: |-
+    Revert the Remote Access Service in `dev` (or `staging`) to the last known good version.
+
+    ---
+  status: candidate
+  found_by: file
+conflicts:
+- description: 'Open question for the SME: confirm the stctl commands and flags for the current CLI release.'
+  evidence: []
+  status: open
+- description: how-to-deploy-service.md is excluded from the published site in mkdocs.yml. Decide whether
+    to publish it with this change.
+  evidence: []
+  status: open
+verify:
+  question: How do I deploy a service on SmartTouch?
+  expected_page: docs/developers/deploy-release/how-to-deploy-service.md
+  expected_text: How do I deploy a service?

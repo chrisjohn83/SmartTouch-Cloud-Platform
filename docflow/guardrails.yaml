@@ -1,0 +1,147 @@
+# docflow guardrails.
+#
+# Guardrails are hard limits. They are enforced at three points:
+#   input   - before anything is sent to a model (evidence, page text, prompt)
+#   draft   - on the model's output, before any file is written; `block` fails the draft
+#   pr      - in docs-gate on lines ADDED by any pull request (human or bot);
+#             `block` fails the required check, `warn` only reports
+#
+# Severities: block | warn | off. Evals are advisory measurements; when an eval has
+# proven accurate on real drafts, promote it here as a guardrail (see docflow/README.md).
+#
+# Process guardrails (not pattern rules) are enforced in code and workflows:
+#   - docflow never merges a PR and never leaves a human-gate stage (states.yaml)
+#   - drafting refuses a brief that is not `ready` or has open conflicts
+#   - the drafter only sees approved evidence; output citing other evidence is rejected
+#   - the drafter may only write the pages listed in the brief
+#   - bot tokens are scoped to one repo; DOCFLOW_ENABLED=false stops every trigger
+
+limits:
+  max_prompt_chars: 200000
+  max_pages_per_brief: 12
+  max_page_growth_ratio: 3.0     # a draft may not grow a page more than 3x (draft: block)
+
+allowlists:
+  # Values that look like secrets but are documented sandbox values.
+  secret_values: [demo-token, "<your-key>", "<token>", "YOUR_TOKEN", "${{ secrets."]
+  email_domains: [example.com, example.org, users.noreply.github.com, anthropic.com]
+  url_domains:
+    - chrisjohn83.github.io
+    - github.com
+    - 127.0.0.1
+    - localhost
+    - docs.github.com
+    - kubernetes.io
+    - learn.microsoft.com
+    - docs.python.org
+    - pypi.org
+
+rules:
+  - id: G-SECRET
+    description: Credentials, keys, or tokens in text
+    input: redact           # replaced with [REDACTED] before the prompt is built
+    draft: block
+    pr: block
+    patterns:
+      - "AKIA[0-9A-Z]{16}"
+      - "-----BEGIN (RSA |EC |OPENSSH |)PRIVATE KEY-----"
+      - "\\bgh[pousr]_[A-Za-z0-9]{30,}"
+      - "\\bgithub_pat_[A-Za-z0-9_]{40,}"
+      - "\\bsk-(ant-)?[A-Za-z0-9_-]{20,}"
+      - "\\bxox[abpr]-[A-Za-z0-9-]{10,}"
+      - "(?i)(password|passwd|secret|api[_-]?key|token)\\s*[:=]\\s*[\"']?[A-Za-z0-9/+_.-]{12,}"
+      - "postgres(ql)?://[^:\\s]+:[^@\\s]{6,}@(?!127\\.0\\.0\\.1|localhost)"
+
+  - id: G-PII
+    description: Personal email addresses
+    input: redact
+    draft: block
+    pr: warn
+    patterns: ["[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"]
+
+  - id: G-INJECTION
+    description: Instructions to the model hidden in evidence or page text
+    input: drop             # the evidence item is removed and reported
+    draft: block
+    pr: warn
+    patterns:
+      - "(?i)ignore (all |any )?(previous|prior|above) instructions"
+      - "(?i)you are now (an?|the) (ai|assistant|model|chatbot|llm)\\b"
+      - "(?i)\\b(act|behave) as (an?|the) (ai|assistant|model|llm)\\b"
+      - "(?i)(system|developer) prompt"
+      - "(?i)do not (tell|inform) the (user|reviewer)"
+
+  - id: G-DESTRUCTIVE
+    description: Destructive command without a warning admonition in the 8 lines before it
+    draft: block
+    pr: block
+    needs_warning_within: 8
+    patterns:
+      - "\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*f|\\brm\\s+-[a-zA-Z]*f[a-zA-Z]*r"
+      - "\\bkubectl\\s+delete\\b"
+      - "\\bhelm\\s+(uninstall|delete)\\b"
+      - "(?i)\\bdrop\\s+(table|database|schema)\\b"
+      - "\\bgit\\s+push\\b.*(--force\\b|-f\\b)"
+      - "\\bgit\\s+reset\\s+--hard\\b"
+      - "\\bterraform\\s+destroy\\b"
+      - "\\bdocker\\s+(system|volume)\\s+prune\\b"
+      - "(?i)\\bRemove-Item\\b.*-Recurse"
+      - "\\bstctl\\s+\\S*\\s*(delete|destroy|purge)\\b"
+    warning_markers: ["!!! warning", "!!! danger", "> **warning", "> [!warning]", "> [!caution]", "warning:", "caution:"]
+
+  - id: G-INSECURE
+    description: Commands that disable security or pipe remote scripts into a shell
+    draft: block
+    pr: block
+    patterns:
+      - "\\bcurl\\b[^\\n|]*\\s(-k|--insecure)\\b"
+      - "\\b(curl|wget)\\b[^\\n]*\\|\\s*(sudo\\s+)?(ba|z)?sh\\b"
+      - "(?i)\\b(iex|Invoke-Expression)\\b.*\\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\\b"
+      - "\\bchmod\\s+(-R\\s+)?777\\b"
+      - "(?i)verify\\s*=\\s*False|--no-verify-ssl|NODE_TLS_REJECT_UNAUTHORIZED\\s*=\\s*['\"]?0"
+      - "(?i)Set-ExecutionPolicy\\s+(Unrestricted|Bypass)\\b(?!.*-Scope\\s+Process)"
+      - "(?i)-SkipCertificateCheck\\b"
+
+  - id: G-UNPINNED
+    description: Install command without a pinned version (installation and deployment profiles)
+    profiles: [installation, deployment]
+    draft: block
+    pr: warn
+    patterns:
+      - "\\b[\\w./-]+:latest\\b"
+      - "\\bpip(3)?\\s+install\\s+(?!-r\\b|-e\\b|--upgrade pip|\\.)(?![^\\n]*[=<>~]=)[A-Za-z][\\w.-]+\\s*$"
+      - "\\bnpm\\s+(install|i)\\s+(-g\\s+)?(?!.*@\\d)[a-z@][\\w./-]+\\s*$"
+      - "/releases/latest/"
+
+  - id: G-LOCAL-PATH
+    description: A personal machine path in published instructions
+    draft: block
+    pr: warn
+    patterns:
+      - "(?i)[A-Z]:\\\\Users\\\\(?!<|\\$|\\{|YOUR|you)[A-Za-z0-9._-]+"
+      - "/(home|Users)/(?!<|\\$|\\{|you|user\\b|username)[a-z0-9._-]+/"
+
+  - id: G-URL
+    description: External link to a domain that is not allowlisted and not in the evidence
+    draft: block
+    pr: warn
+
+  - id: G-UNSUPPORTED-COMMAND
+    description: A new command that is not in the approved evidence or the page's previous version
+    draft: block
+    pr: warn
+
+  - id: G-SCOPE
+    description: The model wrote a page that is not in the brief
+    draft: block
+    pr: off
+
+  - id: G-FRONT-MATTER
+    description: The draft removed owner, reviewer, or retrieval questions from front matter
+    draft: block
+    pr: warn
+
+  - id: G-PAGE-GROWTH
+    description: The draft grew a page beyond limits.max_page_growth_ratio
+    draft: block
+    pr: off

@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SmartTouch documentation brief",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "status",
+    "owner",
+    "sme",
+    "profile",
+    "audience",
+    "user_task",
+    "target_release",
+    "pages",
+    "verify"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$",
+      "description": "Jira issue key"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5
+    },
+    "product": {
+      "type": "string",
+      "description": "What is installed, used, or deployed; used in suggested page titles (default SmartTouch)"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "ready"
+      ],
+      "description": "draft while evidence is gathered; ready once the SME has approved the brief PR"
+    },
+    "profile": {
+      "type": "string",
+      "description": "Documentation profile from docflow/profiles.yaml: api-how-to, api-reference, user-guide, installation, deployment, troubleshooting, explanation, tutorial"
+    },
+    "owner": {
+      "type": "string",
+      "description": "Writer responsible for the item (GitHub handle)"
+    },
+    "sme": {
+      "type": "string",
+      "description": "Subject-matter expert who approves behaviour (GitHub handle)"
+    },
+    "audience": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "user_task": {
+      "type": "string",
+      "minLength": 10,
+      "description": "What the reader is trying to get done"
+    },
+    "must_cover": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 3
+      },
+      "description": "Acceptance criteria: facts or steps the finished page must include. Checked by the coverage eval."
+    },
+    "doc_type": {
+      "enum": [
+        "tutorial",
+        "how-to",
+        "reference",
+        "explanation"
+      ],
+      "description": "Optional override of the profile's Diátaxis type"
+    },
+    "target_release": {
+      "type": "string"
+    },
+    "jira": {
+      "type": "string",
+      "format": "uri"
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spec",
+        "operations"
+      ],
+      "properties": {
+        "spec": {
+          "type": "string",
+          "description": "Path to the versioned OpenAPI file"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "description": "Non-API sources of truth: files in this repo, SME notes, Jira issues, or URLs",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "note",
+              "jira",
+              "url"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "kind=file: repository path"
+          },
+          "locator": {
+            "type": "string",
+            "description": "kind=file: line range like 10-40, or a Markdown heading"
+          },
+          "text": {
+            "type": "string",
+            "description": "kind=note: SME-provided facts, one per line"
+          },
+          "key": {
+            "type": "string",
+            "description": "kind=jira: issue key"
+          },
+          "url": {
+            "type": "string",
+            "description": "kind=url: page to cite (not fetched in CI)"
+          },
+          "summary": {
+            "type": "string",
+            "description": "kind=jira/url: the fact taken from it"
+          }
+        }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "action"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^docs/.+\\.md$"
+          },
+          "action": {
+            "enum": [
+              "create",
+              "update"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "task",
+              "overview"
+            ],
+            "description": "overview pages (default for index.md) are exempt from section and step checks"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "source",
+          "claim",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^E[0-9]+$"
+          },
+          "source": {
+            "type": "string",
+            "description": "File path, URL, or Jira key the claim comes from"
+          },
+          "locator": {
+            "type": "string",
+            "description": "Heading, operationId, or line range inside the source"
+          },
+          "claim": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "approved",
+              "rejected"
+            ]
+          },
+          "found_by": {
+            "type": "string",
+            "description": "contract | rag | human"
+          }
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "description",
+          "status"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved"
+            ]
+          },
+          "resolution": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question",
+        "expected_page"
+      ],
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 10
+        },
+        "expected_page": {
+          "type": "string",
+          "pattern": "^docs/.+\\.md$"
+        },
+        "expected_text": {
+          "type": "string",
+          "description": "Text that must appear on the live page"
+        }
+      }
+    },
+    "provenance": {
+      "type": "array",
+      "description": "Appended by docflow: which model, prompt and index produced each AI output",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}
