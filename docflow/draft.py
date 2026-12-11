@@ -16,7 +16,7 @@ import yaml
 from . import guardrails, profiles
 from .common import PACKAGE_DIR, Finding
 
-PROMPT_VERSION = "draft_v3"
+PROMPT_VERSION = "draft_v4"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # same model family the release-notes pipeline uses
 
 
@@ -37,6 +37,8 @@ def structure_text(plan: dict | None) -> str:
         if not page.get("include"):
             continue
         lines += ["", f"### {page['path']}", f"- title (H1): {page['title']}", f"- role: {page['role']}",
+                  f"- dita_type: {page.get('dita_type', 'task')}",
+                  f"- shortdesc (first paragraph): {page.get('shortdesc') or page['purpose']}",
                   f"- purpose: {page['purpose']}", "- outline (H2, in order): " + " | ".join(page.get("outline") or []),
                   "- covers: " + ("; ".join(page.get("covers") or []) or "nothing specific"),
                   "- links_to: " + (", ".join(page.get("links_to") or []) or "none"),

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from . import profiles
+from . import dita, profiles
 from .brief import _Dumper
 from .common import PACKAGE_DIR, Finding, read_front_matter
 
@@ -125,11 +125,17 @@ def _fill(text: str, values: dict) -> str:
 
 
 def _first_sentence(body: str) -> str:
-    for block in re.split(r"\n\s*\n", re.sub(r"^```.*?^```", "", body, flags=re.DOTALL | re.MULTILINE)):
+    """First reader-facing sentence of the page's introduction (text between the H1 and the
+    first H2). Lead-ins ending in a colon and non-paragraph blocks don't count."""
+    intro = re.split(r"^##\s", body, maxsplit=1, flags=re.MULTILINE)[0]
+    intro = re.sub(r"^```.*?^```", "", intro, flags=re.DOTALL | re.MULTILINE)
+    for block in re.split(r"\n\s*\n", intro):
         text = block.strip()
-        if text and not text.startswith(("#", "<", "|", "-", "*", ">", "!", "1.")):
+        if text and not text.startswith(("#", "<", "|", "-", "*", ">", "!", "1.", "?")):
             sentence = re.split(r"(?<=[.!?])\s", " ".join(text.split()))[0]
-            return sentence if len(sentence) <= 200 else ""
+            if sentence.endswith(":") or len(sentence) > 200:
+                return ""
+            return sentence
     return ""
 
 
@@ -217,8 +223,12 @@ def generate(brief: dict, root: Path, product: str | None = None) -> dict:
             "include": True,
             "title": title,
             "role": role,
+            "dita_type": dita.topic_type(brief["profile"], role),
             "sequence": _sequence(path),
             "purpose": purpose,
+            # Reader-facing text only: the page's own intro, else the template's purpose; never a
+            # writer note like "Help the reader…". Empty asks reviewers to write one.
+            "shortdesc": _first_sentence(body) or (match["purpose"] if match and role != "overview" else ""),
             "outline": outline,
             "covers": [],
             "nav": {"status": status, "location": trail, "label": label or title},
@@ -251,8 +261,10 @@ def generate(brief: dict, root: Path, product: str | None = None) -> dict:
             "include": False,
             "title": title,
             "role": candidate.get("role", "task"),
+            "dita_type": dita.topic_type(brief["profile"], candidate.get("role", "task")),
             "sequence": _sequence(path),
             "purpose": candidate["purpose"],
+            "shortdesc": candidate["purpose"],
             "outline": list(candidate["outline"]),
             "covers": [],
             "nav": {"status": status, "location": trail, "label": title},
@@ -422,6 +434,27 @@ def validate(plan: dict, brief: dict, root: Path, *, require_approved: bool = Fa
         outline = page.get("outline") or []
         if len(outline) < 2 and page.get("role") != "explanation":
             add("error", "outline needs at least two sections", path)
+        dita_type = page.get("dita_type") or dita.topic_type(brief["profile"], page.get("role"))
+        if dita_type not in dita.config()["types"]:
+            add("error", f"dita_type must be one of {', '.join(dita.config()['types'])}", path)
+        else:
+            shortdesc = str(page.get("shortdesc") or "").strip()
+            limit = dita.config()["shortdesc"]["max_words"]
+            if not shortdesc:
+                add("warning", "add a `shortdesc`: the one-paragraph DITA short description under the title", path)
+            elif len(shortdesc.split()) > limit:
+                add("warning", f"`shortdesc` is {len(shortdesc.split())} words (max {limit})", path)
+            if dita.config()["types"][dita_type].get("elements"):
+                last_rank = -1
+                for heading in outline:
+                    match = dita.element_for(heading, dita_type)
+                    if match is None:
+                        add("warning", f"outline section “{heading}” doesn't map to a DITA {dita_type} element", path)
+                        continue
+                    rank = match[1]["rank"]
+                    if rank < last_rank and not dita.config()["types"][dita_type].get("cycle"):
+                        add("warning", f"outline section “{heading}” is out of DITA {dita_type} order", path)
+                    last_rank = max(last_rank, rank)
         if page.get("role") == "task":
             for section in profile.get("sections") or []:
                 if not section.get("required"):
@@ -513,7 +546,8 @@ def render_review(plan: dict, findings: list[Finding] | None = None) -> str:
     out += ["```", ""]
     for page in included:
         out += [f"#### {page.get('sequence') or '-'} · {page['title']}  `{page['path']}`", "",
-                f"*{page['role']}* — {page['purpose']}", "",
+                f"*{page['role']}* · DITA **{page.get('dita_type', '?')}** — {page['purpose']}", "",
+                f"Short description: {page.get('shortdesc') or '(missing)'}", "",
                 "Outline: " + " → ".join(page.get("outline") or []), ""]
         if page.get("covers"):
             out += ["Covers: " + "; ".join(page["covers"]), ""]
@@ -588,14 +622,19 @@ def scaffold(plan: dict, root: Path, today: str | None = None) -> list[str]:
         if not page.get("include") or path.exists():
             continue
         meta = {k: v for k, v in (page.get("metadata") or {}).items() if v not in (None, [], "")}
+        meta = {"id": _slug(page["path"]), **meta}
         meta.update({"status": "draft", "last-reviewed": today or dt.date.today().isoformat(),
                      "ai-retrieval-questions": page.get("retrieval_questions") or []})
         if page.get("sequence") is not None:
             meta["sequence"] = page["sequence"]
         lines = ["---", yaml.safe_dump(meta, sort_keys=False, allow_unicode=True).strip(), "---", "",
-                 f"# {page['title']}", "", f"<!-- docflow: {page['purpose']} -->", ""]
+                 f"# {page['title']}", "", page.get("shortdesc") or f"<!-- docflow: {page['purpose']} -->", "",
+                 f"<!-- docflow: DITA {page.get('dita_type', 'topic')} topic. Keep the H2 order below. -->", ""]
         for section in page.get("outline") or []:
             lines += [f"## {section}", ""]
+            match = dita.element_for(section, page.get("dita_type") or "task") if page.get("dita_type") in ("task", "troubleshooting") else None
+            if match and match[1]["element"] == "steps":
+                lines += ["1. <!-- docflow: one action per step, starting with a verb. Indent code blocks 4 spaces. -->", ""]
             covers = [c for c in page.get("covers") or [] if _words(c) & _words(section)]
             if covers:
                 lines += [f"<!-- docflow: cover here: {'; '.join(covers)} -->", ""]
@@ -608,6 +647,13 @@ def scaffold(plan: dict, root: Path, today: str | None = None) -> list[str]:
         path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
         created.append(page["path"])
     return created
+
+
+def write_map(plan: dict, root: Path) -> Path:
+    path = root / "maps" / f"{plan['id']}.ditamap"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dita.ditamap(plan), encoding="utf-8")
+    return path
 
 
 def outline_for(plan: dict, page_path: str) -> dict | None:

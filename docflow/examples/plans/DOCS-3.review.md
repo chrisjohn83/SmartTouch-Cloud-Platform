@@ -31,7 +31,9 @@ Deploy and Release
 
 #### - · How do I deploy a service?  `docs/developers/deploy-release/how-to-deploy-service.md`
 
-*task* — Release a new version of a service to one environment.
+*task* · DITA **task** — Release a new version of a service to one environment.
+
+Short description: SmartTouch uses a GitOps deployment model.
 
 Outline: Prerequisites → Steps → Validation → Roll back → Troubleshooting
 
@@ -43,7 +45,9 @@ Links to: `how-to-rollback.md`
 
 #### - · How do I roll back a deployment?  `docs/developers/deploy-release/how-to-rollback.md`
 
-*task* — Return a service to its last known-good version quickly.
+*task* · DITA **task** — Return a service to its last known-good version quickly.
+
+Short description: SmartTouch provides two rollback methods.
 
 Outline: When to roll back → Prerequisites → Steps → Validation → Troubleshooting
 

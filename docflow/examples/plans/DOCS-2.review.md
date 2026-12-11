@@ -32,7 +32,9 @@ Getting Started > Set Up Local Development
 
 #### 1 · Set up Windows API tools  `docs/developers/get-started/windows-local-development/01-set-up-api-tools.md`
 
-*task* — Prepare a native Windows PowerShell environment for the SmartTouch documentation portal and runnable V2 API sandbox.
+*task* · DITA **task** — Prepare a native Windows PowerShell environment for the SmartTouch documentation portal and runnable V2 API sandbox.
+
+Short description: Prepare a native Windows PowerShell environment for the SmartTouch documentation portal and runnable V2 API sandbox.
 
 Outline: Prerequisites → Steps → Verify the installation → Troubleshooting
 
@@ -44,7 +46,9 @@ Links to: `03-run-portal-and-api.md`, `index.md`
 
 #### 3 · Run the portal and API locally  `docs/developers/get-started/windows-local-development/03-run-portal-and-api.md`
 
-*task* — Run the API and MkDocs in two PowerShell terminals.
+*task* · DITA **task** — Run the API and MkDocs in two PowerShell terminals.
+
+Short description: Run the API and MkDocs in two PowerShell terminals.
 
 Outline: Prerequisites → Steps → Verify the installation → Troubleshooting
 
@@ -56,7 +60,9 @@ Links to: `index.md`
 
 #### - · Set up local development on Windows  `docs/developers/get-started/windows-local-development/index.md`
 
-*overview* — Orient readers and list the installation guide pages in order.
+*overview* · DITA **concept** — Orient readers and list the installation guide pages in order.
+
+Short description: This journey uses native Windows PowerShell.
 
 Outline: What you will install → Supported platforms → Choose your path → Next steps
 

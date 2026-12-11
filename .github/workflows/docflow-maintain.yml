@@ -34,6 +34,9 @@ jobs:
       - name: Freshness and coverage
         run: python -m docflow maintain --out report.md
 
+      - name: DITA-aligned Markdown scores for every published page
+        run: python -m docflow dita --out report.md --limit 25
+
       - name: Examples against the contract
         run: python -m docflow examples --out report.md || true
 

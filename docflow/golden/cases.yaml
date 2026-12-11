@@ -277,3 +277,173 @@
 
     Updated wording below the command.
   expect_absent: [G-INSECURE]
+
+# ---------------------------------------------------------------- DITA-aligned Markdown
+
+- name: DITA task that follows every rule
+  profile: user-guide
+  dita_type: task
+  new: |
+    # Register a device
+
+    Register a test device so you can inspect it and check its agent status.
+
+    ## Goal
+
+    Add one sandbox device.
+
+    ## Prerequisites
+
+    - The local API is running.
+
+    ## Steps
+
+    1. Open a PowerShell terminal.
+    2. Run the registration request:
+
+        ```powershell
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8090/v2/devices"
+        ```
+
+        The response shows the new device.
+
+    3. Copy the device ID from the response.
+
+    ## Verify the result
+
+    The device appears in the device list.
+
+    ## Troubleshooting
+
+    If you get HTTP 401, set the token again.
+
+    ## Next steps
+
+    Inspect the device.
+  expect_absent: [E-DITA]
+
+- name: DITA task without a short description
+  profile: user-guide
+  dita_type: task
+  new: |
+    # Register a device
+
+    ## Steps
+
+    1. Run the request.
+  expect: [E-DITA]
+
+- name: DITA task with steps written as headings
+  profile: user-guide
+  dita_type: task
+  new: |
+    # Set up the tools
+
+    Prepare PowerShell for local development.
+
+    ## 1. Open the repository
+
+    Open it.
+
+    ## 2. Create the virtual environment
+
+    Create it.
+  expect: [E-DITA]
+
+- name: DITA step whose code block is not indented restarts the list
+  profile: user-guide
+  dita_type: task
+  new: |
+    # Start the API
+
+    Start the V2 API locally.
+
+    ## Steps
+
+    1. Open a terminal.
+    2. Run uvicorn:
+
+    ```powershell
+    python -m uvicorn app.main:app --port 8090
+    ```
+
+    3. Open the health URL.
+  expect: [E-DITA]
+
+- name: DITA step with two actions
+  profile: user-guide
+  dita_type: task
+  new: |
+    # Start the API
+
+    Start the V2 API locally.
+
+    ## Steps
+
+    1. Open a terminal and run the start script.
+  expect: [E-DITA]
+
+- name: DITA task with prerequisites after the steps
+  profile: user-guide
+  dita_type: task
+  new: |
+    # Start the API
+
+    Start the V2 API locally.
+
+    ## Steps
+
+    1. Run the start script.
+
+    ## Prerequisites
+
+    Python 3.12.
+  expect: [E-DITA]
+
+- name: DITA concept that contains a procedure
+  profile: explanation
+  dita_type: concept
+  new: |
+    # How deployment works
+
+    Deployments move from merge to a running service through the pipeline.
+
+    ## Pipeline stages
+
+    1. Open the pull request.
+    2. Merge the pull request.
+    3. Run the sync command.
+  expect: [E-DITA]
+
+- name: DITA troubleshooting topic with repeated symptom, cause, resolution
+  profile: troubleshooting
+  dita_type: troubleshooting
+  new: |
+    # Troubleshoot installation
+
+    Fix the errors readers hit while installing the tools.
+
+    ## Symptom: port 8090 is already in use
+
+    The API does not start.
+
+    ## Cause
+
+    Another process uses the port.
+
+    ## Resolution
+
+    Stop the other process.
+
+    ## Symptom: mkdocs is not found
+
+    The command fails.
+
+    ## Cause
+
+    The virtual environment is not active.
+
+    ## Resolution
+
+    Activate the environment.
+  expect_absent: [E-DITA]

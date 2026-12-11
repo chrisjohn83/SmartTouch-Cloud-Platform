@@ -37,7 +37,9 @@ python -m docflow examples                    # API examples in docs/ vs docs/op
 python -m docflow plan new DOCS-12           # propose the content strategy and IA
 python -m docflow plan review DOCS-12        # the human review view (Markdown)
 python -m docflow plan validate DOCS-12      # checks; add --require-approved before drafting
-python -m docflow plan start DOCS-12         # after approval: sync brief, scaffold pages, nav entries
+python -m docflow plan map DOCS-12           # write maps/DOCS-12.ditamap from the plan
+python -m docflow plan start DOCS-12         # after approval: sync brief, scaffold pages, DITA map, nav entries
+python -m docflow dita --changed-from origin/main   # DITA-aligned Markdown scores for changed pages
 python -m docflow draft DOCS-12 --dry-run     # print the exact prompt; drop --dry-run to draft
 python -m docflow eval --brief DOCS-12        # scored evals; add --judge for the LLM rubric
 python -m docflow guard --changed-from origin/main   # guardrails on lines you added
@@ -115,6 +117,47 @@ SME are named, and every checklist item is done. `docs-gate` enforces the same r
 PRs. The drafter receives the approved structure and must use the approved H1, H2 outline
 order, links, and metadata. The **E-OUTLINE** eval reports any drift.
 
+## DITA-aligned Markdown
+
+Pages stay Markdown for MkDocs, but each one is written and checked as a DITA topic,
+following Lightweight DITA's Markdown conventions (MDITA). The content is then structured
+and reusable, and it can go through DITA-OT later without a rewrite. The rules are in
+`dita.yaml` and the checks in `dita.py`.
+
+| DITA | In the Markdown page |
+|---|---|
+| Topic type | `dita_type` in the plan: **task** (user, installation, deployment, and API how-to guides), **concept** (overviews, explanations), **reference** (API reference), **troubleshooting** |
+| `title` | The H1 |
+| `shortdesc` | The first paragraph under the H1: one or two sentences, 50 words at most. It comes from the approved plan's `shortdesc` |
+| Task body | H2 sections in DITA 1.3 order: Prerequisites and Context in any order (`prereq`, `context`), then Steps (`steps`), Result (`result`), Troubleshooting or Roll back (`tasktroubleshooting`), Example (`example`), Next steps (`postreq`) |
+| `steps` / `step` / `cmd` | One ordered list under Steps. Each step starts with an imperative verb (optionally after "In PowerShell,") and has exactly one action. Code, notes, and the step result are indented inside the step so the list never restarts. Steps are never headings |
+| Troubleshooting body | Symptom (`condition`), Cause (`cause`), Resolution (`remedy`), repeated per problem |
+| `ditamap` | `docflow plan map <KEY>` (also run by `plan start`) writes `maps/<KEY>.ditamap`. The landing page is the parent `topicref`, task pages are nested in sequence, topics are referenced as `format="mdita"` with `keys` for keyref, and a `reltable` holds the non-sequential links, such as rollback |
+
+Where it is enforced:
+
+- **IA plan.** Each page gets a `dita_type` and a proposed `shortdesc`. `plan validate`
+  checks that outlines follow DITA order, and the review view shows both for people to
+  correct.
+- **Scaffolds.** New pages start with an `id`, the approved short description, the H2s in
+  DITA order, and a first numbered step to fill in.
+- **Drafting.** Prompt `draft_v4` gives the drafter the DITA rules and each page's
+  topic type and short description.
+- **Evals.** **E-DITA** scores every page in a brief: short description, element order,
+  one-action steps, a single unbroken list, no steps as headings, and no procedures in
+  concept or reference topics. Unmapped sections get targeted advice: alternative
+  methods go to separate tasks or content tabs, tool-specific sections go to content
+  tabs, and explanations go to a concept topic.
+- **Any page.** `python -m docflow dita [files] [--changed-from REF]` scores pages
+  without a brief. It runs on every PR as part of the advisory eval comment, and in the
+  weekly maintenance report for the whole site. Set front matter `dita-type:` to override
+  the detected type.
+
+Today the published site averages about 71%. The most common gaps are a missing short
+description, steps written as headings, and tool-specific sections ("PowerShell", "API
+Playground") where DITA expects content tabs or separate tasks. E-DITA is advisory,
+like every eval. Promote it to a guardrail once your writers agree with its findings.
+
 ## Evals
 
 Evals **measure** quality and are **advisory**. They give each linked brief a score per
@@ -128,6 +171,7 @@ eval and post the findings as one PR comment that updates in place. They never f
 | **E-CLAIMS** | New specifics are traceable | Every **added** command, inline term, version, and port must appear in approved evidence, the contract, or the previous page version |
 | **E-COVERAGE** | The brief's acceptance criteria are met | Each `must_cover` item's key words appear on the pages |
 | **E-CONTRACT** | API examples match the spec | Method, path, and body fields against OpenAPI (API profiles) |
+| **E-DITA** | Each page is a well-formed DITA topic in Markdown | Short description, DITA element order for the topic type, one ordered list of one-action steps, no procedures in concept or reference topics |
 | **E-OUTLINE** | The draft follows the approved IA plan | Approved H1, every outline H2 in order, approved links, and retrieval questions in front matter |
 | **E-JUDGE** *(optional)* | Rubric: accuracy, completeness, task focus, clarity, safety (1–5) | LLM judge with the versioned prompt `prompts/judge_v1.md`; only sees approved evidence; its input passes the guardrails. Turn on with the repository variable `DOCFLOW_JUDGE=true` |
 | RAG retrieval *(after publish)* | The index still retrieves the right pages | Your existing `ai_docs.evaluate_retrieval` runs on the rebuilt index in `docflow-verify.yml` |
@@ -274,7 +318,7 @@ Until the rules exist, start the same steps by hand from the **Actions** tab wit
   review checklist).
 - New guardrail: add a rule to `guardrails.yaml`, then add at least one `expect` case and one
   `expect_absent` case to `golden/cases.yaml`.
-- New prompt: add `prompts/draft_v4.md`, bump `PROMPT_VERSION` in `draft.py`, and compare
+- New prompt: add `prompts/draft_v5.md`, bump `PROMPT_VERSION` in `draft.py`, and compare
   eval scores for drafts from both versions on the same briefs before switching.
 - Other products: copy `docs-gate.yml`'s jobs into a reusable workflow
   (`on: workflow_call`) in a shared repo once the pilot is stable.

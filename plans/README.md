@@ -20,7 +20,7 @@ the plan is approved.
 | Part | Contents |
 |---|---|
 | `strategy` | Purpose, reader goal, audience and assumptions, reader questions, scope in and out, content model, voice and style, reuse, success measures, maintenance (owner, cadence, triggers) |
-| `ia.pages` | For every page: `include`, title, role (overview, task, troubleshooting, explanation), `sequence`, purpose, H2 `outline`, `covers` (acceptance criteria assigned here), nav status and location, metadata, retrieval questions, `links_to` |
+| `ia.pages` | For every page: `include`, title, role (overview, task, troubleshooting, explanation), DITA topic type (`dita_type`) and short description (`shortdesc`), `sequence`, purpose, H2 `outline`, `covers` (acceptance criteria assigned here), nav status and location, metadata, retrieval questions, `links_to` |
 | `ia` (rest) | Folder, file naming pattern, naming and linking rules, required links, and possible duplicates elsewhere on the site |
 | `review` | Decision (`pending`, `changes_requested`, `approved`), reviewers (content lead, writer, SME), checklist, `changes` (one line per structural edit), `notes` |
 
@@ -125,7 +125,7 @@ and the checklist. To review:
    Edit `strategy`.
 2. **Check the page set.** Turn on suggested pages with `include: true`, or say why not in
    `review.notes`. Add, remove, rename, or reorder pages (`title`, `sequence`, `path`).
-3. **Check each page.** Fix the `purpose` and the H2 `outline`. Move acceptance criteria
+3. **Check each page.** Fix the `purpose`, the DITA `dita_type` and `shortdesc`, and the H2 `outline`, which must follow DITA order for the topic type. Move acceptance criteria
    between pages in `covers`. Adjust `links_to`, metadata, and `retrieval_questions`.
 4. **Resolve the flags.** Excluded pages, duplicates, and titles that are not verb-first
    or not sentence case.
@@ -143,12 +143,16 @@ When Jira moves to **Drafting**, `docflow-draft.yml` runs `docflow plan start <K
 
 - It refuses unless the plan is approved.
 - It syncs the brief's page list to the plan's included pages.
-- It creates skeleton pages for new pages: front matter from the plan, the H1, every
-  outline H2 in order, and comments that say what to cover and what to link.
+- It creates skeleton pages for new pages: front matter with an `id`, the H1, the
+  approved short description, every outline H2 in DITA order, a first numbered step, and
+  comments that say what to cover and what to link.
+- It writes the DITA map, `maps/<KEY>.ditamap`.
 - It prints the `mkdocs.yml` nav entries to add.
 
 The AI drafter then writes to that structure, and the **E-OUTLINE** eval reports any page
 that drifts from it. Writers who prefer to write by hand can run the same command locally
 and start from the skeletons.
 
-Example plans and review views for the three pilots are in `docflow/examples/plans/`.
+Example plans and review views for the three pilots are in `docflow/examples/plans/`, and
+their DITA maps are in `docflow/examples/maps/`. See "DITA-aligned Markdown" in
+`docflow/README.md` for the topic rules.

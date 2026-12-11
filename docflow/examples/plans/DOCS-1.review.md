@@ -33,11 +33,13 @@ Getting Started > Test Device API
 
 #### 1 · Register a test device  `docs/developers/get-started/windows-device-api/01-register-device.md`
 
-*task* — The new device starts with `agent_status` set to `unknown` because the sandbox does not run a physical device agent.
+*task* · DITA **task** — Help the reader register a test device.
+
+Short description: (missing)
 
 Outline: Goal → Prerequisites → Steps → Verify the result → Troubleshooting → Next steps
 
-Covers: Register a device with POST /v2/devices and the required id and display_name fields; Explain why a new sandbox device starts with agent_status unknown
+Covers: Register a device with POST /v2/devices and the required id and display_name fields
 
 Retrieval questions: How do I register a test device?
 
@@ -45,7 +47,9 @@ Links to: `02-inspect-device.md`, `index.md`
 
 #### 2 · Inspect device details  `docs/developers/get-started/windows-device-api/02-inspect-device.md`
 
-*task* — List the available devices:
+*task* · DITA **task** — Help the reader inspect device details.
+
+Short description: (missing)
 
 Outline: Goal → Prerequisites → Steps → Verify the result → Troubleshooting → Next steps
 
@@ -57,11 +61,13 @@ Links to: `03-verify-agent-status.md`, `index.md`
 
 #### 3 · Verify device agent status  `docs/developers/get-started/windows-device-api/03-verify-agent-status.md`
 
-*task* — Use the seeded online device for a positive test:
+*task* · DITA **task** — Help the reader verify device agent status.
+
+Short description: (missing)
 
 Outline: Goal → Prerequisites → Steps → Verify the result → Troubleshooting → Next steps
 
-Covers: Check agent status with GET /v2/devices/{device_id}/agent-status
+Covers: Check agent status with GET /v2/devices/{device_id}/agent-status; Explain why a new sandbox device starts with agent_status unknown
 
 Retrieval questions: How do I verify device agent status?
 
@@ -69,7 +75,9 @@ Links to: `index.md`
 
 #### - · Test the Device API on Windows  `docs/developers/get-started/windows-device-api/index.md`
 
-*overview* — Orient readers and list the user guide pages in order.
+*overview* · DITA **concept** — Orient readers and list the user guide pages in order.
+
+Short description: Use PowerShell or the V2 API Playground to register and inspect devices in the local sandbox.
 
 Outline: What you can do → Before you begin → Tasks → Related
 
@@ -78,8 +86,11 @@ Links to: `01-register-device.md`, `02-inspect-device.md`, `03-verify-agent-stat
 ### Checks
 
 - ℹ️ **IA** `docs/developers/get-started/windows-device-api/index.md`: use sentence case for the title (capitalised: Device): “Test the Device API on Windows”
+- ⚠️ **IA** `docs/developers/get-started/windows-device-api/01-register-device.md`: add a `shortdesc`: the one-paragraph DITA short description under the title
 - ℹ️ **IA** `docs/developers/get-started/windows-device-api/01-register-device.md`: add a second retrieval question so readers and SmartTouch find this page
+- ⚠️ **IA** `docs/developers/get-started/windows-device-api/02-inspect-device.md`: add a `shortdesc`: the one-paragraph DITA short description under the title
 - ℹ️ **IA** `docs/developers/get-started/windows-device-api/02-inspect-device.md`: add a second retrieval question so readers and SmartTouch find this page
+- ⚠️ **IA** `docs/developers/get-started/windows-device-api/03-verify-agent-status.md`: add a `shortdesc`: the one-paragraph DITA short description under the title
 - ℹ️ **IA** `docs/developers/get-started/windows-device-api/03-verify-agent-status.md`: add a second retrieval question so readers and SmartTouch find this page
 - ⚠️ **IA** `docs/developers/get-started/windows-device-api/index.md`: similar to existing page docs/developers/get-started/windows-deployment-api/index.md (“Test the Deployment API on Windows”); link, merge, or explain in review.notes
 
