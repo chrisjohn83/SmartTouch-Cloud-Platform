@@ -1,0 +1,74 @@
+name: Docflow maintain
+
+# Weekly: stale or unowned pages, contract operations with no task page, and broken links.
+# Findings go to one rolling GitHub issue, and to Jira when JIRA_PROJECT is set, so the
+# doc owner can triage them.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"   # Mondays 03:17 UTC (08:47 IST)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  report:
+    if: vars.DOCFLOW_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    env:
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_PROJECT: ${{ vars.JIRA_PROJECT }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -r docflow/requirements.txt
+          pip install mkdocs==1.6.1 mkdocs-material==9.6.14 pymdown-extensions==10.16.1
+
+      - name: Freshness and coverage
+        run: python -m docflow maintain --out report.md
+
+      - name: Examples against the contract
+        run: python -m docflow examples --out report.md || true
+
+      - name: Build the site for link checking
+        run: mkdocs build
+
+      - name: Broken links
+        id: links
+        continue-on-error: true
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --no-progress --root-dir "${{ github.workspace }}/site" "site/**/*.html"
+          output: links.md
+          fail: true
+
+      - name: Assemble the report
+        run: |
+          { echo "Weekly documentation maintenance report for $(date -u +%F)."; echo; cat report.md;
+            echo "### Broken links"; echo; if [ -f links.md ]; then cat links.md; else echo "Not run."; fi; } > full-report.md
+          cat full-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Update the rolling GitHub issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Docs maintenance report"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number -q '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file full-report.md
+          else
+            gh issue create --title "$title" --body-file full-report.md
+          fi
+
+      - name: File in Jira
+        if: env.JIRA_PROJECT != ''
+        run: |
+          python -m docflow jira create --project "$JIRA_PROJECT" \
+            --summary "Docs maintenance report $(date -u +%F)" --body-file full-report.md --label docflow-maintenance

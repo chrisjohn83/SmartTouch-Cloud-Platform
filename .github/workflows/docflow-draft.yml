@@ -1,0 +1,108 @@
+name: Docflow draft
+
+# Stage: Drafting. Started when a person moves the Jira issue from "IA Review" to
+# "Drafting" after the content lead merged the approved plan, or by hand. Refuses to run
+# unless the brief is `ready` and plans/<KEY>.yaml is approved. Syncs the brief to the
+# plan, scaffolds new pages, drafts to the approved structure, and opens a draft PR.
+
+on:
+  repository_dispatch:
+    types: [docflow-draft]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Jira issue key with an approved brief on main"
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: docflow-${{ github.event.client_payload.issue || inputs.issue }}
+
+jobs:
+  draft:
+    if: vars.DOCFLOW_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    env:
+      ISSUE: ${{ github.event.client_payload.issue || inputs.issue }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DOCFLOW_MODEL: ${{ vars.DOCFLOW_MODEL }}
+    steps:
+      - name: Check the issue key
+        run: |
+          [[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "::error::Bad issue key: $ISSUE"; exit 1; }
+          echo "BRANCH=docflow/$ISSUE-draft" >> "$GITHUB_ENV"
+
+      - id: app-token
+        if: vars.DOCFLOW_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DOCFLOW_APP_ID }}
+          private-key: ${{ secrets.DOCFLOW_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token || github.token }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+
+      - name: Require an approved brief
+        run: python -m docflow brief validate "$ISSUE" --require-ready
+
+      - name: Refuse to overwrite a draft people may be editing
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "::error::$BRANCH already exists. Review that PR, or close it and delete the branch to regenerate."
+            exit 1
+          fi
+
+      - name: Start from the approved content strategy and IA
+        run: |
+          git config user.name "docflow[bot]"
+          git config user.email "docflow-bot@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          if ! python -m docflow plan start "$ISSUE" --out start.md; then
+            python -m docflow jira comment "$ISSUE" --text "Drafting did not start: the content strategy and IA plan is missing or not approved." || true
+            exit 1
+          fi
+
+      - name: Draft the pages
+        run: |
+          if ! python -m docflow draft "$ISSUE" --pr-body pr-body.md; then
+            # Guardrail or validation rejection: nothing was written. Tell the owner in Jira.
+            python -m docflow jira comment "$ISSUE" --body-file pr-body.md || true
+            exit 1
+          fi
+
+      - name: Score the draft (reported in the PR body; docs-gate enforces the blocking checks)
+        run: |
+          python -m docflow eval --brief "$ISSUE" --out evals.md --json evals.json
+          { echo; cat evals.md; echo; cat start.md; } >> pr-body.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: draft-evals-${{ env.ISSUE }}
+          path: evals.json
+
+      - name: Commit, push, and open the draft PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          git add -A docs "briefs/$ISSUE.yaml"
+          git commit -m "docflow($ISSUE): AI first draft from the approved brief"
+          git push -u origin "$BRANCH"
+          gh pr create --draft --head "$BRANCH" --base main \
+            --title "docflow($ISSUE): first draft for SME and writer review" --body-file pr-body.md
+          echo "PR_URL=$(gh pr view "$BRANCH" --json url -q .url)" >> "$GITHUB_ENV"
+
+      - name: Update Jira
+        run: |
+          python -m docflow jira comment "$ISSUE" --text "Draft PR ready for review: $PR_URL"
+          python -m docflow jira transition "$ISSUE" --to in_review

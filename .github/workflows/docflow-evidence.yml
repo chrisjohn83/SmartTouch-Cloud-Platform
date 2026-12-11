@@ -1,0 +1,102 @@
+name: Docflow evidence
+
+# Stage: Evidence. Started when a person moves a Jira issue to "Evidence" (Jira Automation
+# sends a repository_dispatch), or by hand. Creates/updates briefs/<KEY>.yaml with candidate
+# evidence and opens a brief PR for the SME. Re-running updates the same branch and PR.
+
+on:
+  repository_dispatch:
+    types: [docflow-evidence]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Jira issue key, for example DOCS-12"
+        required: true
+      title:
+        description: "Short title for a new brief"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: docflow-${{ github.event.client_payload.issue || inputs.issue }}
+
+jobs:
+  evidence:
+    if: vars.DOCFLOW_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    env:
+      ISSUE: ${{ github.event.client_payload.issue || inputs.issue }}
+      TITLE: ${{ github.event.client_payload.title || inputs.title }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      RAG_URL: ${{ vars.RAG_URL }}
+    steps:
+      - name: Check the issue key
+        run: |
+          [[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "::error::Bad issue key: $ISSUE"; exit 1; }
+          echo "BRANCH=docflow/$ISSUE-brief" >> "$GITHUB_ENV"
+
+      # A GitHub App token lets the PR this job opens trigger docs-gate. PRs opened with
+      # GITHUB_TOKEN do not start other workflows; the fallback still works, but someone
+      # must push to the PR (or close and reopen it) before checks run.
+      - id: app-token
+        if: vars.DOCFLOW_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DOCFLOW_APP_ID }}
+          private-key: ${{ secrets.DOCFLOW_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v5
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+
+      - name: Switch to the brief branch
+        run: |
+          git config user.name "docflow[bot]"
+          git config user.email "docflow-bot@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            git switch "$BRANCH"
+          else
+            git switch -c "$BRANCH"
+          fi
+
+      - name: Create the brief if it is new
+        run: python -m docflow brief new "$ISSUE" --title "${TITLE:-$ISSUE documentation}" --jira-url "${JIRA_BASE_URL:+$JIRA_BASE_URL/browse/$ISSUE}"
+
+      - name: Gather evidence
+        run: python -m docflow evidence "$ISSUE" --pr-body pr-body.md
+
+      - name: Commit and push
+        run: |
+          git add "briefs/$ISSUE.yaml"
+          if git diff --cached --quiet; then echo "No brief changes."; else
+            git commit -m "docflow($ISSUE): gather evidence for the brief"
+            git push -u origin "$BRANCH"
+          fi
+
+      - name: Open or update the brief PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          if gh pr view "$BRANCH" --json url -q .url > pr-url.txt 2>/dev/null; then
+            gh pr edit "$BRANCH" --body-file pr-body.md
+          else
+            gh pr create --head "$BRANCH" --base main \
+              --title "docflow($ISSUE): brief for SME review" --body-file pr-body.md
+            gh pr view "$BRANCH" --json url -q .url > pr-url.txt
+          fi
+          echo "PR_URL=$(cat pr-url.txt)" >> "$GITHUB_ENV"
+
+      - name: Update Jira
+        run: |
+          python -m docflow jira comment "$ISSUE" --text "Brief PR for SME review: $PR_URL"
+          python -m docflow jira transition "$ISSUE" --to brief_review

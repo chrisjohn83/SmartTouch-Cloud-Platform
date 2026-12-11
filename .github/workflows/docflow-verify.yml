@@ -1,0 +1,111 @@
+name: Docflow verify
+
+# Stages: Published -> Verified. Runs after "Build and Deploy" succeeds on main. For every
+# brief whose pages changed in the deployed commit: sync the RAG index, confirm the live
+# page, ask SmartTouch the brief's verify question, check the citation, and report to Jira.
+
+on:
+  workflow_run:
+    workflows: ["Build and Deploy"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Jira issue key to verify now"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    if: >-
+      vars.DOCFLOW_ENABLED != 'false' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      issues: ${{ steps.touched.outputs.issues }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+      - id: touched
+        env:
+          MANUAL: ${{ inputs.issue }}
+        run: |
+          if [ -n "$MANUAL" ]; then
+            [[ "$MANUAL" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "::error::Bad issue key"; exit 1; }
+            echo "issues=[\"$MANUAL\"]" >> "$GITHUB_OUTPUT"
+          else
+            echo "issues=$(python -m docflow touched --changed-from HEAD~1 --pages-only)" >> "$GITHUB_OUTPUT"
+          fi
+
+  rag-sync:
+    needs: find
+    if: needs.find.outputs.issues != '[]' && vars.RAG_SYNC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: rag-production   # add required reviewers here if index updates need sign-off
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Re-index the published docs
+        working-directory: ai-docs
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DATABASE_URL: ${{ secrets.RAG_DATABASE_URL }}
+        run: |
+          pip install -r requirements.txt
+          python -m ai_docs.ingest --docs-root ../docs --output build/chunks.jsonl --exclude "test-*.md"
+          python -m ai_docs.index_openai --input build/chunks.jsonl --output build/embedded-chunks.jsonl
+          python -m ai_docs.import_postgres --input build/embedded-chunks.jsonl
+      - name: Retrieval eval on the new index (existing ai-docs evaluator)
+        working-directory: ai-docs
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python -m ai_docs.evaluate_retrieval --index build/embedded-chunks.jsonl \
+            --cases tests/fixtures/retrieval-evaluation.json | tee retrieval-eval.txt
+          cat retrieval-eval.txt >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    needs: [find, rag-sync]
+    if: always() && needs.find.result == 'success' && needs.find.outputs.issues != '[]' && needs.rag-sync.result != 'failure'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        issue: ${{ fromJSON(needs.find.outputs.issues) }}
+    env:
+      ISSUE: ${{ matrix.issue }}
+      RAG_URL: ${{ vars.RAG_URL }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      SITE_URL: ${{ vars.DOCS_SITE_URL || 'https://chrisjohn83.github.io/SmartTouch-Cloud-Platform' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+      - name: Record the publish in Jira
+        run: python -m docflow jira transition "$ISSUE" --to published || true
+      - name: Verify the live page and the RAG citation
+        run: python -m docflow verify "$ISSUE" --site-url "$SITE_URL" --transition --report verify.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-${{ matrix.issue }}
+          path: verify.txt

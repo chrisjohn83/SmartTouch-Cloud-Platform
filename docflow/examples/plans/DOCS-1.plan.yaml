@@ -1,0 +1,239 @@
+id: DOCS-1
+brief: briefs/DOCS-1.yaml
+output_type: user-guide
+profile: api-how-to
+generated: '2026-12-11'
+strategy:
+  purpose: Help a reader complete one real product task end to end and confirm that it worked.
+  reader_goal: Register a test device with Device API V2, inspect it, and confirm its agent status from
+    Windows PowerShell or the API Playground.
+  audience:
+  - developer
+  audience_assumptions:
+  - Has finished onboarding and can sign in, reach the portal, and use PowerShell or a shell.
+  - Arrives from search, the Ask SmartTouch assistant, or a link in another task.
+  reader_questions:
+  - How do I do this task?
+  - What do I need before I start?
+  - How do I know it worked?
+  - What do I do next, or if it fails?
+  scope_in:
+  - One goal per page, written as numbered steps with the expected result of each step.
+  - The exact UI labels, commands, and values needed for this task.
+  scope_out:
+  - Concepts and background (link to an explanation page).
+  - Field-by-field API detail (link to the API reference).
+  - Installation and environment setup (link to the installation guide).
+  content_model: Task topics grouped by the user's goal (for example "Manage devices"), not by screen
+    or by API. Each goal has a short landing page that lists its tasks in order.
+  voice_and_style:
+  - Second person, present tense, imperative steps ("Select **Authorize**.").
+  - UI labels in bold; commands, values, and file names in code format.
+  - One action per step, followed by what the reader sees.
+  reuse:
+  - Shared prerequisites (token, local API running) live on one page and are linked, not copied.
+  success_measures:
+  - The brief's verify question is answered by SmartTouch with a citation to the page.
+  - Fewer support questions tagged with this task.
+  - No zero-result searches for the task's main keywords.
+  maintenance:
+    owner_role: Feature team writer
+    review_cadence: quarterly
+    triggers:
+    - UI or workflow change in a release
+    - API version change
+    - support ticket trend
+    owner: TODO-writer
+  target_release: TODO
+ia:
+  section:
+  - Guides
+  folder: docs/developers/get-started/windows-device-api
+  file_pattern: '{nn:02d}-{slug}.md'
+  max_nav_depth: 3
+  naming:
+  - Task titles start with a verb in sentence case ("Register a device").
+  - File names are lowercase-hyphenated with a two-digit sequence prefix ("01-register-device.md").
+  - Landing pages are index.md and are titled with the goal ("Manage devices").
+  linking:
+  - Every task page links to the next task in the sequence and back to its landing page.
+  - Prerequisites link to the installation guide instead of repeating setup.
+  - Each page links once to the related API reference or concept page.
+  required_links: []
+  pages:
+  - path: docs/developers/get-started/windows-device-api/index.md
+    include: true
+    title: Test the Device API on Windows
+    role: overview
+    sequence: null
+    purpose: Orient readers and list the user guide pages in order.
+    outline:
+    - What you can do
+    - Before you begin
+    - Tasks
+    - Related
+    covers: []
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Test Device API
+      label: Overview
+    metadata:
+      persona: &id001
+      - developer
+      task: []
+      tags: []
+      part-of: windows-device-api
+      owner: TODO-writer
+      review-cadence: quarterly
+    retrieval_questions: []
+    links_to:
+    - docs/developers/get-started/windows-device-api/01-register-device.md
+    - docs/developers/get-started/windows-device-api/02-inspect-device.md
+    - docs/developers/get-started/windows-device-api/03-verify-agent-status.md
+    source: brief
+  - path: docs/developers/get-started/windows-device-api/01-register-device.md
+    include: true
+    title: Register a test device
+    role: task
+    sequence: 1
+    purpose: The new device starts with `agent_status` set to `unknown` because the sandbox does not run
+      a physical device agent.
+    outline:
+    - Goal
+    - Prerequisites
+    - Steps
+    - Verify the result
+    - Troubleshooting
+    - Next steps
+    covers:
+    - Register a device with POST /v2/devices and the required id and display_name fields
+    - Explain why a new sandbox device starts with agent_status unknown
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Test Device API
+      label: Register Device
+    metadata:
+      persona: *id001
+      task: []
+      tags: []
+      part-of: windows-device-api
+      owner: TODO-writer
+      review-cadence: quarterly
+    retrieval_questions:
+    - How do I register a test device?
+    links_to:
+    - docs/developers/get-started/windows-device-api/02-inspect-device.md
+    - docs/developers/get-started/windows-device-api/index.md
+    source: brief
+  - path: docs/developers/get-started/windows-device-api/02-inspect-device.md
+    include: true
+    title: Inspect device details
+    role: task
+    sequence: 2
+    purpose: 'List the available devices:'
+    outline:
+    - Goal
+    - Prerequisites
+    - Steps
+    - Verify the result
+    - Troubleshooting
+    - Next steps
+    covers:
+    - Inspect the device with GET /v2/devices/{device_id}
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Test Device API
+      label: Inspect Device
+    metadata:
+      persona: *id001
+      task: []
+      tags: []
+      part-of: windows-device-api
+      owner: TODO-writer
+      review-cadence: quarterly
+    retrieval_questions:
+    - How do I inspect device details?
+    links_to:
+    - docs/developers/get-started/windows-device-api/03-verify-agent-status.md
+    - docs/developers/get-started/windows-device-api/index.md
+    source: brief
+  - path: docs/developers/get-started/windows-device-api/03-verify-agent-status.md
+    include: true
+    title: Verify device agent status
+    role: task
+    sequence: 3
+    purpose: 'Use the seeded online device for a positive test:'
+    outline:
+    - Goal
+    - Prerequisites
+    - Steps
+    - Verify the result
+    - Troubleshooting
+    - Next steps
+    covers:
+    - Check agent status with GET /v2/devices/{device_id}/agent-status
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Test Device API
+      label: Verify Agent Status
+    metadata:
+      persona: *id001
+      task: []
+      tags: []
+      part-of: windows-device-api
+      owner: TODO-writer
+      review-cadence: quarterly
+    retrieval_questions:
+    - How do I verify device agent status?
+    links_to:
+    - docs/developers/get-started/windows-device-api/index.md
+    source: brief
+  possible_duplicates:
+  - page: docs/developers/get-started/windows-device-api/index.md
+    similar_to: docs/developers/get-started/windows-deployment-api/index.md
+    title: Test the Deployment API on Windows
+    similarity: 0.84
+review:
+  decision: pending
+  reviewers:
+    content_lead: ''
+    writer: TODO-writer
+    sme: TODO-sme
+  checklist:
+  - item: The audience and their starting point are right.
+    area: strategy
+    done: false
+  - item: The reader task matches a real user goal (not a screen or an API endpoint).
+    area: strategy
+    done: false
+  - item: Scope in and out is right; out-of-scope content is linked, not repeated.
+    area: strategy
+    done: false
+  - item: Success measures are ones we can actually check.
+    area: strategy
+    done: false
+  - item: The goal group and nav location are where readers will look for it.
+    area: ia
+    done: false
+  - item: There is one task per page and no page duplicates an existing one.
+    area: ia
+    done: false
+  - item: Page titles and order follow the reader's workflow.
+    area: ia
+    done: false
+  - item: Every acceptance criterion (must_cover) is assigned to a page.
+    area: ia
+    done: false
+  - item: Outlines, metadata, and retrieval questions are right for each page.
+    area: ia
+    done: false
+  changes: []
+  notes: ''

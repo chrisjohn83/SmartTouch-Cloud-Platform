@@ -1,0 +1,109 @@
+# Documentation profiles. A brief picks one with `profile:`. The profile decides:
+#   diataxis         - the Diátaxis type the drafter writes to
+#   sections         - headings the page must have (regex alternatives, case-insensitive);
+#                      `required: true` is an error-level eval, otherwise a warning
+#   steps            - whether the page must contain an ordered procedure
+#   checks           - extra deterministic checks that apply to this profile
+#   guidance         - profile-specific drafting instructions added to the prompt
+#
+# Section names follow the house structure already used in docs/developers
+# (Goal, Prerequisites, Steps, Validation, Troubleshooting, Next steps).
+
+profiles:
+  api-how-to:
+    diataxis: how-to
+    steps: true
+    checks: [api_examples]
+    sections:
+      - {name: Prerequisites, match: "prerequisites|before you begin", required: true}
+      - {name: Verify the result, match: "validation|verify|expected result|check the", required: true}
+      - {name: Next steps, match: "next steps?|continue|what's next", required: false}
+    guidance: >-
+      Every request example must match the contract evidence exactly. Show the expected
+      response or status after each request.
+
+  api-reference:
+    diataxis: reference
+    steps: false
+    checks: [api_examples]
+    sections: []
+    guidance: >-
+      Describe every operation, parameter, and response neutrally. Do not add tutorials.
+
+  user-guide:
+    diataxis: how-to
+    steps: true
+    checks: [commands]
+    sections:
+      - {name: Goal, match: "goal|overview|what you('|’)ll do|about this task", required: false}
+      - {name: Prerequisites, match: "prerequisites|before you begin|requirements", required: true}
+      - {name: Steps, match: "steps?|procedure|^\\d+\\.|step \\d", required: true}
+      - {name: Verify the result, match: "validation|verify|expected result|check", required: true}
+      - {name: Troubleshooting, match: "troubleshoot|common (errors|problems|issues)|if .* fails", required: false}
+      - {name: Next steps, match: "next steps?|what's next|continue", required: false}
+    guidance: >-
+      Write one task per page. Each step is one action followed by what the reader should see.
+      Name UI elements exactly as they appear, in bold.
+
+  installation:
+    diataxis: how-to
+    steps: true
+    checks: [commands]
+    sections:
+      - {name: Prerequisites, match: "prerequisites|before you begin|requirements|supported (platforms|systems)", required: true}
+      - {name: Install, match: "install|steps?|set up|^\\d+\\.", required: true}
+      - {name: Verify the installation, match: "verify|validation|check the (install|version)|confirm", required: true}
+      - {name: Troubleshooting, match: "troubleshoot|common (errors|problems|issues)", required: true}
+      - {name: Uninstall or upgrade, match: "uninstall|remove|upgrade|update", required: false}
+      - {name: Next steps, match: "next steps?|what's next|continue", required: false}
+    guidance: >-
+      State supported operating systems and the exact versions of every prerequisite.
+      Pin versions in install commands; never use `latest`. After installing, show a
+      command that prints the installed version and its expected output.
+
+  deployment:
+    diataxis: how-to
+    steps: true
+    checks: [commands]
+    sections:
+      - {name: Prerequisites, match: "prerequisites|before you begin|requirements|access you need", required: true}
+      - {name: Steps, match: "steps?|deploy|procedure|^\\d+\\.", required: true}
+      - {name: Verify the deployment, match: "validation|verify|health|smoke test|confirm", required: true}
+      - {name: Roll back, match: "roll ?back|revert|undo", required: true, or_link: "rollback"}
+      - {name: Troubleshooting, match: "troubleshoot|common (errors|problems|issues)", required: true}
+    guidance: >-
+      Name the target environment in every command. Put a warning admonition before any
+      step that deletes, overwrites, or restarts something. Always include how to verify
+      the deployment and how to roll it back (or link to the rollback guide).
+
+  troubleshooting:
+    diataxis: how-to
+    steps: false
+    checks: [commands]
+    sections:
+      - {name: Symptom, match: "symptom|problem|error|you see", required: true}
+      - {name: Cause, match: "cause|why", required: true}
+      - {name: Resolution, match: "resolution|fix|solution|resolve", required: true}
+    guidance: >-
+      Lead with the exact symptom or error text the reader sees. Give one cause and one fix
+      per section.
+
+  explanation:
+    diataxis: explanation
+    steps: false
+    checks: []
+    sections: []
+    guidance: >-
+      Explain concepts and reasons. Do not include procedures; link to how-to guides instead.
+
+  tutorial:
+    diataxis: tutorial
+    steps: true
+    checks: [commands]
+    sections:
+      - {name: What you'll build, match: "goal|what you('|’)ll (build|learn|do)|overview", required: true}
+      - {name: Prerequisites, match: "prerequisites|before you begin", required: true}
+      - {name: Steps, match: "steps?|^\\d+\\.|step \\d", required: true}
+      - {name: Next steps, match: "next steps?|what's next", required: true}
+    guidance: >-
+      Guarantee a working result at the end. Do not offer choices or alternatives mid-lesson.
