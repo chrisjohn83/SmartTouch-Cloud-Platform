@@ -15,6 +15,10 @@ evidence the content may rely on, and how to verify the page after publishing.
 3. Check `audience`, `user_task`, `pages`, and the `verify` question.
 4. Set `status: ready`, then approve and merge the PR.
 
+After the brief merges, move the Jira issue to **IA Review**. docflow then proposes the
+content strategy and information architecture (`plans/<KEY>.yaml`) for the next review;
+see `plans/README.md`.
+
 Pilots, one per kind of guide:
 
 - `DOCS-1.yaml`: Device API V2 how-to (`api-how-to`)

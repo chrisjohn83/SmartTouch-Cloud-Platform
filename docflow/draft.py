@@ -16,7 +16,7 @@ import yaml
 from . import guardrails, profiles
 from .common import PACKAGE_DIR, Finding
 
-PROMPT_VERSION = "draft_v2"
+PROMPT_VERSION = "draft_v3"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # same model family the release-notes pipeline uses
 
 
@@ -26,7 +26,45 @@ class DraftError(RuntimeError):
         self.findings = findings or []
 
 
-def build_prompt(brief: dict, root: Path, today: str | None = None) -> tuple[str, list[Finding]]:
+def structure_text(plan: dict | None) -> str:
+    if not plan:
+        return "(no plan)"
+    s = plan["strategy"]
+    lines = [f"Strategy: {s['purpose']}", f"Content model: {s.get('content_model', '')}",
+             "Voice: " + "; ".join(s.get("voice_and_style") or []),
+             "Out of scope (link instead): " + "; ".join(s.get("scope_out") or [])]
+    for page in plan["ia"]["pages"]:
+        if not page.get("include"):
+            continue
+        lines += ["", f"### {page['path']}", f"- title (H1): {page['title']}", f"- role: {page['role']}",
+                  f"- purpose: {page['purpose']}", "- outline (H2, in order): " + " | ".join(page.get("outline") or []),
+                  "- covers: " + ("; ".join(page.get("covers") or []) or "nothing specific"),
+                  "- links_to: " + (", ".join(page.get("links_to") or []) or "none"),
+                  "- metadata: " + yaml.safe_dump(page.get("metadata") or {}, default_flow_style=True, sort_keys=False).strip(),
+                  "- retrieval_questions: " + "; ".join(page.get("retrieval_questions") or [])]
+    if plan["review"].get("changes"):
+        lines += ["", "Reviewer changes to keep: " + "; ".join(plan["review"]["changes"])]
+    return "\n".join(lines)
+
+
+def load_approved_plan(brief: dict, root: Path) -> dict:
+    """The content strategy and IA layer must be approved before drafting."""
+    from . import plan as plans
+
+    path = plans.plan_path(root, brief["id"])
+    if not path.is_file():
+        raise DraftError(f"no plan at plans/{brief['id']}.yaml; run `docflow plan new {brief['id']}` and get it reviewed")
+    data = plans.load(path)
+    problems = [f for f in plans.validate(data, brief, root, require_approved=True) if f.level == "error"]
+    if problems:
+        raise DraftError("the content strategy and IA plan is not approved", problems)
+    included = {p["path"] for p in data["ia"]["pages"] if p.get("include")}
+    if included != {p["path"] for p in brief["pages"]}:
+        raise DraftError("the brief's pages differ from the approved plan; run `docflow plan start` first")
+    return data
+
+
+def build_prompt(brief: dict, root: Path, today: str | None = None, plan: dict | None = None) -> tuple[str, list[Finding]]:
     """Return the prompt and the input-guardrail findings (redactions, dropped evidence)."""
     template = (PACKAGE_DIR / "prompts" / f"{PROMPT_VERSION}.md").read_text(encoding="utf-8")
     approved = [e for e in brief.get("evidence") or [] if e["status"] == "approved"]
@@ -46,6 +84,7 @@ def build_prompt(brief: dict, root: Path, today: str | None = None) -> tuple[str
               if c["status"] == "resolved" and c["description"].startswith("Existing page issue")]
     public_brief = {k: v for k, v in brief.items() if k not in {"evidence", "provenance", "conflicts"}}
     prompt = template.format(
+        structure=structure_text(plan),
         profile=brief["profile"],
         doc_type=profiles.diataxis(brief),
         profile_guidance=profile.get("guidance", "").strip(),
@@ -133,8 +172,9 @@ def run(brief: dict, root: Path, model: str | None = None, completion: str | Non
         raise DraftError("brief is not `ready`; the SME must approve it first")
     if any(c["status"] == "open" for c in brief.get("conflicts") or []):
         raise DraftError("brief has open conflicts")
+    plan = load_approved_plan(brief, root)
     model = model or os.environ.get("DOCFLOW_MODEL", DEFAULT_MODEL)
-    prompt, input_findings = build_prompt(brief, root)
+    prompt, input_findings = build_prompt(brief, root, plan=plan)
     text = completion if completion is not None else call_model(prompt, model)
     result = check_output(_parse(text), brief)
     output_findings = output_guardrails(result, brief, root, support_text(brief, root))
@@ -151,6 +191,7 @@ def run(brief: dict, root: Path, model: str | None = None, completion: str | Non
         "step": "draft",
         "model": model,
         "prompt": PROMPT_VERSION,
+        "plan": f"plans/{brief['id']}.yaml",
         "date": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "evidence_used": result.get("evidence_used", {}),
     }

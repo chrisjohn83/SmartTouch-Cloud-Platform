@@ -1,5 +1,6 @@
 id: DOCS-3
 title: Deploy a service and roll it back
+product: a service
 status: draft
 profile: deployment
 owner: TODO-writer

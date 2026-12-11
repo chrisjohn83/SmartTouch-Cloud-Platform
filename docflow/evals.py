@@ -9,6 +9,7 @@ eval is accurate enough, promote it into guardrails.yaml, where it can block.
   E-CLAIMS     new commands, inline terms, versions, and ports are supported by evidence
   E-COVERAGE   every `must_cover` acceptance criterion appears on the pages
   E-CONTRACT   API examples match the OpenAPI contract (API profiles)
+  E-OUTLINE    pages follow the approved IA plan: title, H2 outline in order, links, metadata
   E-JUDGE      optional LLM rubric score (accuracy, completeness, task focus, clarity, safety)
 """
 from __future__ import annotations
@@ -235,6 +236,50 @@ def eval_contract(brief: dict, root: Path, pages: dict[str, str]) -> EvalResult:
     return EvalResult("E-CONTRACT", 1.0 if not errors else max(0.0, 1 - errors / 5), findings)
 
 
+def eval_outline(plan: dict | None, pages: dict[str, str]) -> EvalResult:
+    if not plan:
+        return EvalResult("E-OUTLINE", None, note="no approved plan")
+    findings, scores = [], []
+    for page in plan["ia"]["pages"]:
+        if not page.get("include") or page["path"] not in pages:
+            continue
+        meta, body = read_front_matter(pages[page["path"]])
+        h1 = re.search(r"^#\s+(.+?)\s*$", body, re.MULTILINE)
+        h2 = [h.strip().lower() for h in re.findall(r"^##\s+(.+?)\s*#*\s*$", FENCE.sub("", body), re.MULTILINE)]
+        checks = hits = 0
+        checks += 1
+        if h1 and h1.group(1).strip() == page["title"]:
+            hits += 1
+        else:
+            findings.append(Finding("warning", f"H1 should be the approved title “{page['title']}”", page["path"], rule="E-OUTLINE"))
+        positions = []
+        for section in page.get("outline") or []:
+            checks += 1
+            want = section.lower()
+            idx = next((i for i, h in enumerate(h2) if h == want or want in h or h in want), None)
+            if idx is None:
+                findings.append(Finding("warning", f"approved section missing: “{section}”", page["path"], rule="E-OUTLINE"))
+            else:
+                hits += 1
+                positions.append(idx)
+        if positions != sorted(positions):
+            findings.append(Finding("warning", "sections are not in the approved order", page["path"], rule="E-OUTLINE"))
+        for target in page.get("links_to") or []:
+            checks += 1
+            if Path(target).name in body:
+                hits += 1
+            else:
+                findings.append(Finding("info", f"approved link missing: {Path(target).name}", page["path"], rule="E-OUTLINE"))
+        for question in page.get("retrieval_questions") or []:
+            checks += 1
+            if question in (meta.get("ai-retrieval-questions") or []):
+                hits += 1
+            else:
+                findings.append(Finding("info", f"retrieval question not in front matter: “{question}”", page["path"], rule="E-OUTLINE"))
+        scores.append(hits / checks if checks else 1.0)
+    return EvalResult("E-OUTLINE", sum(scores) / len(scores) if scores else None, findings)
+
+
 def eval_judge(brief: dict, pages: dict[str, str], support: str, completion: str | None = None, model: str | None = None) -> EvalResult:
     """LLM rubric. The prompt passes the input guardrails; the reply must be valid JSON."""
     from .draft import DEFAULT_MODEL, _parse, call_model  # lazy: avoids a cycle and the SDK when unused
@@ -262,6 +307,15 @@ def eval_judge(brief: dict, pages: dict[str, str], support: str, completion: str
 
 # --- suite ------------------------------------------------------------------
 
+def _approved_plan(brief: dict, root: Path) -> dict | None:
+    path = root / "plans" / f"{brief['id']}.yaml"
+    if not path.is_file():
+        return None
+    import yaml as _yaml
+    data = _yaml.safe_load(path.read_text(encoding="utf-8"))
+    return data if (data.get("review") or {}).get("decision") == "approved" else None
+
+
 def run(brief: dict, root: Path, base_ref: str | None = None, *, judge: bool = False,
         judge_completion: str | None = None, changed: list[str] | None = None) -> list[EvalResult]:
     pages = {p["path"]: (root / p["path"]).read_text(encoding="utf-8") for p in brief["pages"] if (root / p["path"]).is_file()}
@@ -273,6 +327,7 @@ def run(brief: dict, root: Path, base_ref: str | None = None, *, judge: bool = F
         eval_claims(brief, root, pages, previous, support),
         eval_coverage(brief, pages),
         eval_contract(brief, root, pages),
+        eval_outline(_approved_plan(brief, root), pages),
     ]
     if judge:
         results.append(eval_judge(brief, pages, support, completion=judge_completion))

@@ -1,0 +1,320 @@
+# Content strategy and information architecture (IA) templates, one per output type.
+#
+# `docflow plan <KEY>` combines a brief with its template into plans/<KEY>.yaml: a proposed
+# strategy, page set, outlines, navigation placement, metadata and links. People review
+# and correct that plan in a PR (the IA Review gate) before any drafting starts.
+#
+# Every template has the same shape:
+#   strategy        why the content exists, for whom, what is in and out, how we measure it
+#   ia              where it lives, which pages it needs, how each page is structured
+#   review_checklist what the human reviewers confirm before approving the plan
+
+templates:
+
+  # ------------------------------------------------------------------ user guide
+  user-guide:
+    label: User guide
+    profiles: [user-guide, api-how-to, tutorial, troubleshooting]
+    strategy:
+      purpose: >-
+        Help a reader complete one real product task end to end and confirm that it worked.
+      audience_assumptions:
+        - Has finished onboarding and can sign in, reach the portal, and use PowerShell or a shell.
+        - Arrives from search, the Ask SmartTouch assistant, or a link in another task.
+      reader_questions:
+        - How do I do this task?
+        - What do I need before I start?
+        - How do I know it worked?
+        - What do I do next, or if it fails?
+      scope_in:
+        - One goal per page, written as numbered steps with the expected result of each step.
+        - The exact UI labels, commands, and values needed for this task.
+      scope_out:
+        - Concepts and background (link to an explanation page).
+        - Field-by-field API detail (link to the API reference).
+        - Installation and environment setup (link to the installation guide).
+      content_model: >-
+        Task topics grouped by the user's goal (for example "Manage devices"), not by screen
+        or by API. Each goal has a short landing page that lists its tasks in order.
+      voice_and_style:
+        - Second person, present tense, imperative steps ("Select **Authorize**.").
+        - UI labels in bold; commands, values, and file names in code format.
+        - One action per step, followed by what the reader sees.
+      reuse:
+        - Shared prerequisites (token, local API running) live on one page and are linked, not copied.
+      success_measures:
+        - The brief's verify question is answered by SmartTouch with a citation to the page.
+        - Fewer support questions tagged with this task.
+        - No zero-result searches for the task's main keywords.
+      maintenance:
+        owner_role: Feature team writer
+        review_cadence: quarterly
+        triggers: [UI or workflow change in a release, API version change, support ticket trend]
+    ia:
+      nav_section: [Guides]
+      folder: docs/developers/guides/{group}
+      file_pattern: "{nn:02d}-{slug}.md"
+      max_nav_depth: 3
+      landing:
+        title: "{group_title}"
+        outline: [What you can do, Before you begin, Tasks, Related]
+      page_set: []            # one task page per brief page; no fixed set
+      task_outline: [Goal, Prerequisites, Steps, Verify the result, Troubleshooting, Next steps]
+      metadata_defaults:
+        persona: [developer]
+        difficulty: beginner
+        review-cadence: quarterly
+      naming:
+        - Task titles start with a verb in sentence case ("Register a device").
+        - File names are lowercase-hyphenated with a two-digit sequence prefix ("01-register-device.md").
+        - Landing pages are index.md and are titled with the goal ("Manage devices").
+      linking:
+        - Every task page links to the next task in the sequence and back to its landing page.
+        - Prerequisites link to the installation guide instead of repeating setup.
+        - Each page links once to the related API reference or concept page.
+    review_checklist:
+      strategy:
+        - The audience and their starting point are right.
+        - The reader task matches a real user goal (not a screen or an API endpoint).
+        - Scope in and out is right; out-of-scope content is linked, not repeated.
+        - Success measures are ones we can actually check.
+      ia:
+        - The goal group and nav location are where readers will look for it.
+        - There is one task per page and no page duplicates an existing one.
+        - Page titles and order follow the reader's workflow.
+        - Every acceptance criterion (must_cover) is assigned to a page.
+        - Outlines, metadata, and retrieval questions are right for each page.
+
+  # --------------------------------------------------------- installation guide
+  installation:
+    label: Installation guide
+    profiles: [installation]
+    strategy:
+      purpose: >-
+        Take a reader from a clean machine to a verified, working installation on a supported
+        platform, with a clear way to upgrade, uninstall, and recover from errors.
+      audience_assumptions:
+        - New developer or administrator, often on their first day.
+        - May not know which platform or version to choose, so the guide must decide for them.
+      reader_questions:
+        - Is my system supported, and what exact versions do I need?
+        - Which commands do I run, in what order?
+        - How do I verify that the installation works?
+        - How do I upgrade or uninstall it later?
+        - What do I do when a step fails?
+      scope_in:
+        - Supported platforms and a version support matrix.
+        - Prerequisites with exact, pinned versions.
+        - Installation, minimum configuration, and verification.
+        - Upgrade, uninstall, and installation troubleshooting.
+      scope_out:
+        - Day-to-day use of the product (link to user guides).
+        - Production or cluster deployment (link to the deployment guide).
+        - Concepts beyond one sentence of context.
+      content_model: >-
+        One landing page with the support matrix and a path chooser, then sequenced pages.
+        Use content tabs (pymdownx.tabbed is enabled) when platforms differ in a few
+        commands; use separate pages per platform when most steps differ.
+      voice_and_style:
+        - Every command is copy-pasteable and pinned to a version; never "latest".
+        - Each step ends with the exact output that shows it worked.
+        - Name the platform at the top of every platform-specific block.
+      reuse:
+        - Keep versions in one place (consider enabling pymdownx.snippets) so a release changes them once.
+        - Troubleshooting entries use the exact error text as their heading so search and RAG find them.
+      success_measures:
+        - Readers reach "Verify the installation" successfully (track drop-off and support questions).
+        - Installation failure tickets per release go down.
+        - Commands in the guide run unchanged in CI on each supported platform.
+      maintenance:
+        owner_role: Developer experience writer
+        review_cadence: every release
+        triggers: [New release or dependency version, new or retired platform, installer change]
+    ia:
+      nav_section: [Getting Started]
+      folder: docs/developers/get-started/{group}
+      file_pattern: "{nn:02d}-{slug}.md"
+      max_nav_depth: 3
+      landing:
+        title: "Install {product}"
+        outline: [What you will install, Supported platforms, Choose your path, Next steps]
+      page_set:
+        - {slug: system-requirements, title: Check system requirements, role: task, required: true,
+           purpose: "Confirm the machine meets every prerequisite before installing.",
+           outline: [Supported platforms, Prerequisites, Verify the prerequisites]}
+        - {slug: install, title: "Install {product}", role: task, required: true,
+           purpose: "Install the pinned version of every component.",
+           outline: [Prerequisites, Steps, Verify the installation, Troubleshooting]}
+        - {slug: configure, title: "Configure {product}", role: task, required: false,
+           purpose: "Apply the minimum configuration needed for a first run.",
+           outline: [Prerequisites, Steps, Verify the configuration]}
+        - {slug: verify-installation, title: Verify the installation, role: task, required: true,
+           purpose: "Prove the installation works end to end with one known-good check.",
+           outline: [Prerequisites, Steps, Confirm the result, Troubleshooting]}
+        - {slug: upgrade, title: "Upgrade {product}", role: task, required: false,
+           purpose: "Move to a newer pinned version safely.",
+           outline: [Before you upgrade, Steps, Verify the installation, Roll back an upgrade]}
+        - {slug: uninstall, title: "Uninstall {product}", role: task, required: false,
+           purpose: "Remove every installed component and its configuration.",
+           outline: [Before you uninstall, Steps, Verify removal]}
+        - {slug: troubleshoot-installation, title: Troubleshoot installation, role: troubleshooting, required: true,
+           purpose: "Fix the errors readers actually hit during installation.",
+           outline: [Symptom, Cause, Resolution]}
+      task_outline: [Prerequisites, Steps, Verify the installation, Troubleshooting]
+      metadata_defaults:
+        persona: [developer]
+        difficulty: beginner
+        review-cadence: quarterly
+      naming:
+        - The section is titled "Install <product>" or "Set up <environment>".
+        - Platform-specific pages end with the platform ("install-windows.md").
+        - Sequence prefixes follow the order a new reader must follow.
+      linking:
+        - The landing page links every platform path and the troubleshooting page.
+        - The last page links to the first user guide task ("Next steps").
+        - Every troubleshooting entry links back to the step where the error occurs.
+    review_checklist:
+      strategy:
+        - The supported platforms and versions are confirmed by the SME.
+        - The guide decides for the reader (one recommended path) instead of listing options.
+        - Upgrade and uninstall are in scope, or the plan explains why not.
+        - Success measures include a check that the commands still run.
+      ia:
+        - The page set covers requirements, install, verify, and troubleshooting.
+        - Tabs versus separate pages is the right choice for how much the platforms differ.
+        - The sequence matches the order a new reader must follow.
+        - Every acceptance criterion (must_cover) is assigned to a page.
+        - No other installation or setup section duplicates this one (merge or redirect if so).
+
+  # ----------------------------------------------------------- deployment guide
+  deployment:
+    label: Deployment guide
+    profiles: [deployment]
+    strategy:
+      purpose: >-
+        Let a service team release a change to an environment safely, prove it is healthy,
+        and roll it back fast when it is not.
+      audience_assumptions:
+        - Service developers, release engineers, and on-call engineers.
+        - Often under time pressure; rollback must be findable in seconds.
+      reader_questions:
+        - What must be true before I deploy?
+        - What is the exact sequence for this environment?
+        - How do I know the deployment is healthy?
+        - How do I roll back right now?
+        - How do I promote to the next environment?
+      scope_in:
+        - Environments and access, a pre-deployment checklist, and the deployment procedure.
+        - Verification and health checks, promotion, rollback, and canary releases.
+        - Deployment troubleshooting written as a runbook.
+      scope_out:
+        - Internals of the CI/CD pipeline (one explanation page, linked).
+        - Installing developer tools (link to the installation guide).
+        - Writing service code or configuration reference (link to reference pages).
+      content_model: >-
+        One explanation page for how deployment works, a pre-deployment checklist, then one
+        task page per action (deploy, verify, promote, roll back, canary) and a runbook-style
+        troubleshooting page. Rollback is reachable in one click from every deployment page.
+      voice_and_style:
+        - Name the target environment in every command and heading where it matters.
+        - Put a warning admonition before every step that deletes, overwrites, or restarts something.
+        - State the expected output and the time to wait for every verification step.
+      reuse:
+        - Environment names, URLs, and approval rules live in one table, linked from each task.
+        - Rollback steps are written once and linked, never copied into other pages.
+      success_measures:
+        - Time to roll back during an incident (ask on-call after incidents).
+        - Deployment incidents traced to missing or wrong documentation.
+        - SmartTouch answers "how do I roll back" with a citation to the rollback page.
+      maintenance:
+        owner_role: Platform team with the developer experience writer
+        review_cadence: monthly
+        triggers: [Pipeline or GitOps change, new environment, incident review action item]
+    ia:
+      nav_section: [Deploy and Release]
+      folder: docs/developers/deploy-release
+      file_pattern: "{slug}.md"
+      max_nav_depth: 3
+      landing:
+        title: Deploy and release
+        outline: [How deployment works, Environments, Tasks, If something goes wrong]
+      page_set:
+        - {slug: how-deployment-works, title: How deployment works, role: explanation, required: true,
+           purpose: "Explain the pipeline from merge to running service so the tasks make sense.",
+           outline: [Overview, Pipeline stages, Environments, Related tasks]}
+        - {slug: before-you-deploy, title: Before you deploy, role: task, required: true,
+           purpose: "Check access, approvals, and health before starting a deployment.",
+           outline: [Prerequisites, Checklist, Next steps]}
+        - {slug: how-to-deploy-service, title: Deploy a service, role: task, required: true,
+           purpose: "Release a new version of a service to one environment.",
+           outline: [Prerequisites, Steps, Validation, Roll back, Troubleshooting]}
+        - {slug: how-to-verify-deployment, title: Verify a deployment, role: task, required: false,
+           purpose: "Confirm a deployment is healthy with defined checks and wait times.",
+           outline: [Prerequisites, Steps, Validation, Roll back]}
+        - {slug: how-to-promote, title: Promote to the next environment, role: task, required: false,
+           purpose: "Move a verified release from one environment to the next.",
+           outline: [Prerequisites, Steps, Validation, Roll back, Troubleshooting]}
+        - {slug: how-to-rollback, title: Roll back a deployment, role: task, required: true,
+           purpose: "Return a service to its last known-good version quickly.",
+           outline: [When to roll back, Prerequisites, Steps, Validation, Troubleshooting]}
+        - {slug: how-to-canary-deployment, title: Run a canary deployment, role: task, required: false,
+           purpose: "Release to a slice of traffic, observe, then promote or cancel.",
+           outline: [Prerequisites, Steps, Validation, Roll back, Troubleshooting]}
+        - {slug: troubleshoot-deployments, title: Troubleshoot deployments, role: troubleshooting, required: true,
+           purpose: "Diagnose and fix failed or stuck deployments, runbook style.",
+           outline: [Symptom, Cause, Resolution]}
+      task_outline: [Prerequisites, Steps, Validation, Roll back, Troubleshooting]
+      required_links: [how-to-rollback]
+      metadata_defaults:
+        persona: [developer, release-engineer]
+        difficulty: intermediate
+        review-cadence: monthly
+      naming:
+        - Task titles start with a verb ("Deploy a service", "Roll back a deployment").
+        - Keep the existing how-to-*.md file names so links and RAG citations stay stable.
+      linking:
+        - Every deployment task page links to the rollback page.
+        - The troubleshooting page links each symptom to the task where it occurs.
+        - The explanation page links to every task page.
+    review_checklist:
+      strategy:
+        - Environments, approvals, and access rules are confirmed by the SME.
+        - Rollback is in scope and can be reached in one click from every deployment page.
+        - Risky steps are identified so they get warnings.
+        - Success measures include rollback time or incident follow-up.
+      ia:
+        - The section appears in the published navigation (not excluded in mkdocs.yml).
+        - The page set covers deploy, verify, roll back, and troubleshoot.
+        - Explanation is separated from tasks.
+        - Every acceptance criterion (must_cover) is assigned to a page.
+        - Existing file names are kept, or redirects are planned.
+
+  # ---------------------------------------------------------- fallback for others
+  reference:
+    label: Reference or explanation
+    profiles: [api-reference, explanation]
+    strategy:
+      purpose: Give readers complete, accurate facts or a clear mental model, without procedures.
+      audience_assumptions: [Readers who already know the task and need detail or background.]
+      reader_questions: ["What exactly does this field, option, or concept mean?"]
+      scope_in: [Complete, neutral description of the subject.]
+      scope_out: [Step-by-step procedures (link to guides).]
+      content_model: One page per subject, structured the same way for every subject of its kind.
+      voice_and_style: [Neutral, consistent, scannable tables and lists.]
+      reuse: [Generate from the source of truth (OpenAPI, schemas) where possible.]
+      success_measures: [Reference matches the source of truth on every build.]
+      maintenance: {owner_role: Feature team writer, review_cadence: quarterly, triggers: [Source of truth changes]}
+    ia:
+      nav_section: [Reference]
+      folder: docs/{group}
+      file_pattern: "{slug}.md"
+      max_nav_depth: 3
+      landing: {title: "{group_title}", outline: [Overview, Contents]}
+      page_set: []
+      task_outline: [Overview, Details, Related]
+      metadata_defaults: {persona: [developer], review-cadence: quarterly}
+      naming: ['Titles are nouns ("Device API v2").']
+      linking: [Link each subject to the guides that use it.]
+    review_checklist:
+      strategy: [The source of truth is identified and authoritative.]
+      ia: [The page fits the existing reference structure and naming.]

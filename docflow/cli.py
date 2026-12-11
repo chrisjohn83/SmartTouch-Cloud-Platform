@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import brief as briefs
 from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
+from . import plan as plans
 from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
 from .jira import Jira, JiraError
 from .openapi import load_all
@@ -96,6 +97,53 @@ def cmd_evidence(args) -> int:
     return 0
 
 
+def cmd_plan(args) -> int:
+    root = _root(args)
+    brief_file = _resolve_brief(root, args.key)
+    brief = briefs.load(brief_file)
+    path = plans.plan_path(root, brief["id"])
+    rel = path.relative_to(root).as_posix()
+    if args.plan_cmd == "new":
+        if path.exists() and not args.force:
+            print(f"{rel} already exists; use --force to regenerate (this discards review edits)")
+            return 1
+        plans.save(path, plans.generate(brief, root))
+        print(f"created {rel}")
+    data = plans.load(path)
+    findings = plans.validate(data, brief, root, require_approved=getattr(args, "require_approved", False), where=rel)
+    if args.plan_cmd in ("new", "review"):
+        view = plans.render_review(data, findings)
+        print(view)
+        write_step_summary(view)
+        if args.out:
+            Path(args.out).write_text(view, encoding="utf-8")
+        return 0
+    if args.plan_cmd == "validate":
+        _emit(f"Strategy and IA plan {rel}", findings, args.out)
+        return 1 if has_errors(findings) else 0
+    if args.plan_cmd == "start":
+        # Get started with drafting: requires approval, then syncs the brief and scaffolds pages.
+        findings = plans.validate(data, brief, root, require_approved=True, where=rel)
+        if has_errors(findings):
+            _emit("The plan is not approved yet; drafting cannot start", findings)
+            return 1
+        briefs.save(brief_file, plans.sync_brief(data, brief, root))
+        plans.fill_missing_links(data)
+        plans.save(path, data)
+        created = plans.scaffold(data, root)
+        snippet = plans.nav_snippet(data)
+        summary = ("### Drafting started from the approved plan\n\n"
+                   + (f"Created skeleton pages: {', '.join(f'`{c}`' for c in created)}\n\n" if created else "")
+                   + f"Brief `{brief_file.relative_to(root).as_posix()}` now lists {len(brief['pages'])} page(s).\n\n"
+                   + "Add these entries to `mkdocs.yml` nav (docflow does not edit it):\n\n```yaml\n" + snippet + "```\n")
+        print(summary)
+        write_step_summary(summary)
+        if args.out:
+            Path(args.out).write_text(summary, encoding="utf-8")
+        return 0
+    return 0
+
+
 def cmd_examples(args) -> int:
     root = _root(args)
     specs = sorted(str(p) for g in args.spec for p in root.glob(g))
@@ -126,7 +174,9 @@ def cmd_draft(args) -> int:
         _emit("Brief is not ready for drafting", problems)
         return 1
     if args.dry_run:
-        prompt, notes = draft.build_prompt(data, root)
+        from . import plan as plans
+        plan_file = plans.plan_path(root, data["id"])
+        prompt, notes = draft.build_prompt(data, root, plan=plans.load(plan_file) if plan_file.is_file() else None)
         print(prompt)
         for f in notes:
             print(f.line(), file=sys.stderr)
@@ -324,6 +374,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("brief"); p.add_argument("--rag-url"); p.add_argument("--no-rag", action="store_true")
     p.add_argument("--per-query", type=int, default=3); p.add_argument("--pr-body")
     p.set_defaults(func=cmd_evidence)
+
+    plan_p = sub.add_parser("plan", help="content strategy and IA layer").add_subparsers(dest="plan_cmd", required=True)
+    p = plan_p.add_parser("new", help="propose plans/<KEY>.yaml from the brief and its template")
+    p.add_argument("key"); p.add_argument("--force", action="store_true"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("review", help="render the human review view (Markdown)")
+    p.add_argument("key"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("validate", help="check the plan; --require-approved before drafting")
+    p.add_argument("key"); p.add_argument("--require-approved", action="store_true"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("start", help="after approval: sync the brief, scaffold new pages, print nav entries")
+    p.add_argument("key"); p.add_argument("--out")
+    p.set_defaults(func=cmd_plan)
 
     p = sub.add_parser("examples", help="check API examples in Markdown against OpenAPI")
     p.add_argument("files", nargs="*"); p.add_argument("--changed-from")

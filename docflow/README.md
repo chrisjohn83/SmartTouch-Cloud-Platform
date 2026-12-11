@@ -1,7 +1,8 @@
 # docflow: the SmartTouch documentation workflow agent
 
 docflow runs every documentation item through one path:
-**Jira issue → brief → evidence → SME-approved brief → AI draft → reviewed PR → publish → verify**.
+**Jira issue → brief → evidence → SME-approved brief → content strategy and IA plan →
+human IA review → AI draft → reviewed PR → publish → verify**.
 
 It works for any kind of guide, not only API docs. Each brief picks a **profile**
 (`api-how-to`, `api-reference`, `user-guide`, `installation`, `deployment`,
@@ -16,8 +17,9 @@ never moves a Jira issue out of a stage that needs a human decision (see `states
 |---|---|---|---|
 | Intake | Writer creates the issue | Nothing | Writer moves it to **Evidence** |
 | Evidence | Jira Automation → `docflow-evidence.yml` | Creates `briefs/<KEY>.yaml`; adds candidate evidence from the OpenAPI contract, repository files (READMEs, Dockerfiles, requirements, config, workflows), SME notes, Jira, URLs, and RAG; screens it with input guardrails; records example drift and existing guardrail problems as conflicts; opens a brief PR; moves Jira to Brief Review | Bot |
-| Brief Review | — | `docs-gate` validates the brief | **SME** approves evidence, resolves conflicts, sets `status: ready`, merges; then the writer moves Jira to **Drafting** |
-| Drafting | Jira Automation → `docflow-draft.yml` | Refuses unless the brief on `main` is ready; drafts pages to the profile from approved evidence only; runs output guardrails (a violation rejects the draft and is reported to Jira); scores the draft with evals; opens a draft PR; moves Jira to In Review | Bot |
+| Brief Review | — | `docs-gate` validates the brief | **SME** approves evidence, resolves conflicts, sets `status: ready`, merges; then the writer moves Jira to **IA Review** |
+| IA Review | Jira Automation → `docflow-plan.yml` | Proposes `plans/<KEY>.yaml` (content strategy, page set, outlines, nav, metadata, links) from the output-type template and the live site; opens a plan PR whose description is the review view; `docs-gate` refreshes that view on every push | **Content lead, writer, and SME** correct the structure, tick the checklist, set `review.decision: approved`, merge; then move Jira to **Drafting** |
+| Drafting | Jira Automation → `docflow-draft.yml` | Refuses unless the brief is ready **and the plan is approved**; syncs the brief to the plan and scaffolds new pages (`docflow plan start`); drafts pages to the profile from approved evidence only; runs output guardrails (a violation rejects the draft and is reported to Jira); scores the draft with evals; opens a draft PR; moves Jira to In Review | Bot |
 | In Review | — | `docs-gate` (required: checks plus blocking guardrails on added lines) and scored evals posted as an advisory PR comment | **SME and writer** approve (CODEOWNERS); merge. Move Jira to **Approved** (or let Jira's GitHub integration do it) |
 | Approved → Published | `Build and Deploy` on `main` | Existing MkDocs deploy | Bot |
 | Published → Verified | `docflow-verify.yml` after the deploy | Optional RAG re-index plus the existing retrieval eval; checks the live page; asks the brief's question; checks that SmartTouch cites the expected page; comments on Jira and moves it to Verified | Bot |
@@ -32,6 +34,10 @@ python -m docflow brief new DOCS-12 --title "Install the CLI" --profile installa
 python -m docflow evidence DOCS-12            # uses RAG_URL if set; --no-rag to skip
 python -m docflow brief validate              # all briefs; add --require-ready before drafting
 python -m docflow examples                    # API examples in docs/ vs docs/openapi/v2/*.yaml
+python -m docflow plan new DOCS-12           # propose the content strategy and IA
+python -m docflow plan review DOCS-12        # the human review view (Markdown)
+python -m docflow plan validate DOCS-12      # checks; add --require-approved before drafting
+python -m docflow plan start DOCS-12         # after approval: sync brief, scaffold pages, nav entries
 python -m docflow draft DOCS-12 --dry-run     # print the exact prompt; drop --dry-run to draft
 python -m docflow eval --brief DOCS-12        # scored evals; add --judge for the LLM rubric
 python -m docflow guard --changed-from origin/main   # guardrails on lines you added
@@ -74,6 +80,41 @@ The pilots are `briefs/DOCS-1.yaml` (API how-to), `briefs/DOCS-2.yaml` (installa
 Windows local development), and `briefs/DOCS-3.yaml` (deployment: deploy and roll back a
 service).
 
+## Content strategy and information architecture layer
+
+This layer sits between an SME-approved brief and drafting. It has its own human gate.
+`docflow plan new` combines the brief with the template for its output type
+(`strategy.yaml`) and with what is on the live site (nav, excluded pages, existing
+titles, page text). The result is `plans/<KEY>.yaml`:
+
+- **Strategy:** purpose, reader goal, audience, reader questions, scope in and out, content
+  model, voice, reuse, success measures, and maintenance.
+- **IA:** nav location, page set with suggested extra pages, roles, order, H2 outlines,
+  which acceptance criteria each page covers, metadata, retrieval questions, and links.
+  Possible duplicates elsewhere on the site are flagged.
+- **Human review:** checklist, reviewers, decision, and a change log.
+
+**Automated IA checks** (`docflow plan validate`):
+
+- Every acceptance criterion is assigned to an included page.
+- Outlines contain the sections the profile requires.
+- Task titles are verb-first and in sentence case.
+- Sequence numbers are unique.
+- Pages are not excluded from the site.
+- Nav depth is 3 or less.
+- Required links are present (for example, every deployment task links to rollback).
+- Pages the template recommends are included, or the reviewer says why not.
+- There are no near-duplicate titles elsewhere on the site.
+
+The suggested strategy and IA for **user guides, installation guides, and deployment
+guides**, and the step-by-step human review, are in [`plans/README.md`](../plans/README.md).
+Example plans and review views for the three pilots are in `examples/plans/`.
+
+Drafting is refused until `review.decision` is `approved`, the content lead, writer, and
+SME are named, and every checklist item is done. `docs-gate` enforces the same rule on plan
+PRs. The drafter receives the approved structure and must use the approved H1, H2 outline
+order, links, and metadata. The **E-OUTLINE** eval reports any drift.
+
 ## Evals
 
 Evals **measure** quality and are **advisory**. They give each linked brief a score per
@@ -87,6 +128,7 @@ eval and post the findings as one PR comment that updates in place. They never f
 | **E-CLAIMS** | New specifics are traceable | Every **added** command, inline term, version, and port must appear in approved evidence, the contract, or the previous page version |
 | **E-COVERAGE** | The brief's acceptance criteria are met | Each `must_cover` item's key words appear on the pages |
 | **E-CONTRACT** | API examples match the spec | Method, path, and body fields against OpenAPI (API profiles) |
+| **E-OUTLINE** | The draft follows the approved IA plan | Approved H1, every outline H2 in order, approved links, and retrieval questions in front matter |
 | **E-JUDGE** *(optional)* | Rubric: accuracy, completeness, task focus, clarity, safety (1–5) | LLM judge with the versioned prompt `prompts/judge_v1.md`; only sees approved evidence; its input passes the guardrails. Turn on with the repository variable `DOCFLOW_JUDGE=true` |
 | RAG retrieval *(after publish)* | The index still retrieves the right pages | Your existing `ai_docs.evaluate_retrieval` runs on the rebuilt index in `docflow-verify.yml` |
 | Citation *(after publish)* | SmartTouch answers the brief's question from the new page | `docflow verify` |
@@ -175,18 +217,19 @@ to push to the PR, or close and reopen it, before checks run.
 
 **Branch ruleset for `main`:** require a pull request, require review from Code Owners, and
 require the single status check **`docs-gate`**. Replace the placeholder owners in
-`.github/CODEOWNERS` with real users or teams first.
+`.github/CODEOWNERS` with real users or teams first, including `@content-lead` for `plans/`.
 
 ### 2. Jira
 
 Add these statuses to the documentation workflow, in this order (or rename them in
-`states.yaml` → `jira_status`): Intake, Evidence, Brief Review, Drafting, In Review, Approved,
+`states.yaml` → `jira_status`): Intake, Evidence, Brief Review, IA Review, Drafting, In Review, Approved,
 Published, Verified, Done.
 
-Create two **Jira Automation** rules. Each one uses the *Send web request* action:
+Create three **Jira Automation** rules. Each one uses the *Send web request* action:
 
 - **When** the issue transitions to *Evidence* → POST to
   `https://api.github.com/repos/chrisjohn83/SmartTouch-Cloud-Platform/dispatches`
+- **When** the issue transitions to *IA Review* → POST to the same URL
 - **When** the issue transitions to *Drafting* → POST to the same URL
 
 Headers: `Accept: application/vnd.github+json` and `Authorization: Bearer <token>`. Mark the
@@ -198,11 +241,15 @@ Authorization header as hidden. Use a fine-grained token limited to this reposit
 ```
 
 ```json
+{"event_type": "docflow-plan", "client_payload": {"issue": "{{issue.key}}"}}
+```
+
+```json
 {"event_type": "docflow-draft", "client_payload": {"issue": "{{issue.key}}"}}
 ```
 
 Until the rules exist, start the same steps by hand from the **Actions** tab with
-*Run workflow* on `Docflow evidence` or `Docflow draft`.
+*Run workflow* on `Docflow evidence`, `Docflow plan`, or `Docflow draft`.
 
 ## Design rules
 
@@ -221,11 +268,13 @@ Until the rules exist, start the same steps by hand from the **Actions** tab wit
 
 ## Extending it
 
-- New profile: add it to `profiles.yaml` with its sections and guidance, then add golden
-  cases for it.
+- New profile: add it to `profiles.yaml` with its sections and guidance, map it to an
+  output-type template in `strategy.yaml`, then add golden cases for it.
+- New output type: add a template to `strategy.yaml` (strategy, IA page set and outlines,
+  review checklist).
 - New guardrail: add a rule to `guardrails.yaml`, then add at least one `expect` case and one
   `expect_absent` case to `golden/cases.yaml`.
-- New prompt: add `prompts/draft_v3.md`, bump `PROMPT_VERSION` in `draft.py`, and compare
+- New prompt: add `prompts/draft_v4.md`, bump `PROMPT_VERSION` in `draft.py`, and compare
   eval scores for drafts from both versions on the same briefs before switching.
 - Other products: copy `docs-gate.yml`'s jobs into a reusable workflow
   (`on: workflow_call`) in a shared repo once the pilot is stable.

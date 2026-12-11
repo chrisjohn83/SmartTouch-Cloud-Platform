@@ -16,3 +16,7 @@
 /docflow/ @peer-reviewer
 /.github/workflows/docflow-*.yml @peer-reviewer
 /.github/workflows/docs-gate.yml @peer-reviewer
+
+# Content strategy and IA plans: the content lead approves structure before drafting.
+/plans/ @content-lead
+/docflow/strategy.yaml @content-lead

@@ -26,6 +26,10 @@
       "type": "string",
       "minLength": 5
     },
+    "product": {
+      "type": "string",
+      "description": "What is installed, used, or deployed; used in suggested page titles (default SmartTouch)"
+    },
     "status": {
       "enum": [
         "draft",

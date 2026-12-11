@@ -22,6 +22,7 @@ jobs:
       openapi: ${{ steps.filter.outputs.openapi }}
       docs: ${{ steps.filter.outputs.docs }}
       docflow: ${{ steps.filter.outputs.docflow }}
+      plans: ${{ steps.filter.outputs.plans }}
     steps:
       - uses: actions/checkout@v5
       - id: filter
@@ -42,6 +43,9 @@ jobs:
             docflow:
               - "docflow/**"
               - "briefs/**"
+              - "plans/**"
+            plans:
+              - "plans/**"
 
   # Reuse the existing contract workflows instead of copying their steps.
   platform-api-v2:
@@ -101,6 +105,56 @@ jobs:
           if [ ${#files[@]} -gt 0 ]; then npx textlint "${files[@]}"; else echo "No changed pages."; fi
       - name: Strict MkDocs build
         run: mkdocs build --strict
+
+  # Content strategy and IA layer. Merging a plan is the IA approval, so a changed plan
+  # must validate AND carry a complete human approval before this check turns green.
+  plan-checks:
+    needs: changes
+    if: needs.changes.outputs.plans == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+      - name: Refresh the human review view on the PR
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          for file in $(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- 'plans/*.yaml'); do
+            key=$(basename "$file" .yaml)
+            [[ "$key" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || continue
+            python -m docflow plan review "$key" --out view.md > /dev/null
+            marker="<!-- docflow-plan-$key -->"
+            { echo "$marker"; cat view.md; } > comment.md
+            id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+                   --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
+            else
+              gh pr comment "$PR" --body-file comment.md
+            fi
+          done
+      - name: Validate plans and require IA approval
+        run: |
+          status=0
+          for file in $(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- 'plans/*.yaml'); do
+            key=$(basename "$file" .yaml)
+            [[ "$key" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || continue
+            python -m docflow plan validate "$key" --require-approved || status=1
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "::error::The plan needs fixes or a complete IA approval (review.decision: approved, reviewers, checklist)."
+          fi
+          exit $status
 
   docflow-tests:
     needs: changes
@@ -171,7 +225,7 @@ jobs:
   docs-gate:
     name: docs-gate
     if: always()
-    needs: [changes, platform-api-v2, openapi-conformance, openapi-breaking-changes, docs-checks, docflow-tests]
+    needs: [changes, platform-api-v2, openapi-conformance, openapi-breaking-changes, docs-checks, plan-checks, docflow-tests]
     runs-on: ubuntu-latest
     steps:
       - name: All applicable checks passed
