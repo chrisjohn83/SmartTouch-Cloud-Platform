@@ -8,7 +8,7 @@
 | `environment` | string | Yes | `dev`, `staging`, or `prod` |
 | `image` | string | Yes | Container image reference recorded by the sandbox |
 | `replicas` | integer | No | From 1 to 100; defaults to 1 |
-| `configuration` | object | No | Non-sensitive string key/value pairs |
+| `configuration` | object | No | Non-sensitive string key-value pairs |
 | `dry_run` | boolean | No | Validates without saving when `true` |
 
 Example:
