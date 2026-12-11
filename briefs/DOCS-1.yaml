@@ -1,0 +1,61 @@
+id: DOCS-1
+title: 'Device API V2: register and inspect a test device'
+status: draft
+owner: TODO-writer
+sme: TODO-sme
+audience:
+- developer
+user_task: Register a test device with Device API V2, inspect it, and confirm its agent status from Windows
+  PowerShell or the API Playground.
+doc_type: how-to
+target_release: TODO
+contract:
+  spec: docs/openapi/v2/device-api.yaml
+  operations:
+  - register_device_v2_devices_post
+  - list_devices_v2_devices_get
+  - get_device_v2_devices__device_id__get
+  - get_agent_status_v2_devices__device_id__agent_status_get
+pages:
+- path: docs/developers/get-started/windows-device-api/index.md
+  action: update
+- path: docs/developers/get-started/windows-device-api/01-register-device.md
+  action: update
+- path: docs/developers/get-started/windows-device-api/02-inspect-device.md
+  action: update
+- path: docs/developers/get-started/windows-device-api/03-verify-agent-status.md
+  action: update
+evidence:
+- id: E1
+  source: docs/openapi/v2/device-api.yaml
+  locator: register_device_v2_devices_post
+  claim: 'POST /v2/devices — Register a device. Request body required fields: display_name, id; optional
+    fields: agent_version, fleet, labels. Responses: 201, 422'
+  status: candidate
+  found_by: contract
+- id: E2
+  source: docs/openapi/v2/device-api.yaml
+  locator: list_devices_v2_devices_get
+  claim: 'GET /v2/devices — List devices. Parameters: status (query), fleet (query), cursor (query), limit
+    (query). Responses: 200, 422'
+  status: candidate
+  found_by: contract
+- id: E3
+  source: docs/openapi/v2/device-api.yaml
+  locator: get_device_v2_devices__device_id__get
+  claim: 'GET /v2/devices/{device_id} — Get a device. Parameters: device_id (path, required). Responses:
+    200, 422'
+  status: candidate
+  found_by: contract
+- id: E4
+  source: docs/openapi/v2/device-api.yaml
+  locator: get_agent_status_v2_devices__device_id__agent_status_get
+  claim: 'GET /v2/devices/{device_id}/agent-status — Get device agent status. Parameters: device_id (path,
+    required). Responses: 200, 422'
+  status: candidate
+  found_by: contract
+conflicts: []
+verify:
+  question: How do I register a test device with the SmartTouch Device API v2?
+  expected_page: docs/developers/get-started/windows-device-api/01-register-device.md
+  expected_text: Register a test device

@@ -1,6 +1,7 @@
 name: Platform API v2
 
 on:
+  workflow_call: {}  # called by docs-gate.yml, the required check
   pull_request:
     paths:
       - "services/platform-api-v2/**"

@@ -1,0 +1,34 @@
+# Documentation workflow state machine.
+# Stage names match the Jira statuses (case-insensitive). docflow will only move an
+# item forward when every artifact in `requires` is present, and it never performs a
+# transition listed in `human_gates`; a person does those in Jira or by approving a PR.
+
+stages:
+  intake:       {next: evidence,     requires: []}
+  evidence:     {next: brief_review, requires: [brief_file]}
+  brief_review: {next: drafting,     requires: [brief_ready]}
+  drafting:     {next: in_review,    requires: [draft_pr]}
+  in_review:    {next: approved,     requires: [docs_gate_green, sme_approval, writer_approval]}
+  approved:     {next: published,    requires: [merged]}
+  published:    {next: verified,     requires: [deploy_success]}
+  verified:     {next: done,         requires: [live_page_ok, rag_citation_ok]}
+  done:         {next: null,         requires: []}
+
+# Moving *out of* these stages is a human decision, made in Jira or by approving and
+# merging a PR. A human moving the Jira issue is also what starts the next agent job:
+#   Intake -> Evidence      (person)  starts docflow-evidence.yml
+#   Brief Review -> Drafting (person, after the SME merges the brief) starts docflow-draft.yml
+#   In Review -> Approved   (person, or Jira's GitHub integration when the PR merges)
+human_gates: [intake, brief_review, in_review]
+
+# Jira status names, if yours differ from the stage keys above.
+jira_status:
+  intake: Intake
+  evidence: Evidence
+  brief_review: Brief Review
+  drafting: Drafting
+  in_review: In Review
+  approved: Approved
+  published: Published
+  verified: Verified
+  done: Done

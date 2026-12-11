@@ -1,0 +1,309 @@
+import datetime as dt
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from docflow import brief as briefs
+from docflow import draft, evals, evidence, examples, maintain, verify
+from docflow.common import docs_relative, page_url
+from docflow.jira import JiraError, check_transition, load_states
+from docflow.openapi import load_operations
+
+REPO = Path(__file__).resolve().parents[2]
+
+SPEC = {
+    "openapi": "3.1.0",
+    "info": {"title": "t", "version": "1"},
+    "paths": {
+        "/v2/devices": {
+            "get": {"operationId": "list", "summary": "List devices",
+                    "parameters": [{"name": "limit", "in": "query"}], "responses": {"200": {}}},
+            "post": {"operationId": "register", "summary": "Register a device",
+                     "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeviceCreate"}}}},
+                     "responses": {"201": {}}},
+        },
+        "/v2/devices/{device_id}": {"get": {"operationId": "get", "summary": "Get a device", "responses": {"200": {}}}},
+    },
+    "components": {"schemas": {"DeviceCreate": {
+        "type": "object", "additionalProperties": False, "required": ["id", "display_name"],
+        "properties": {"id": {}, "display_name": {}, "labels": {}}}}},
+}
+
+GOOD_PAGE = """---
+owner: dx-team
+last-reviewed: "2026-01-01"
+review-cadence: quarterly
+ai-retrieval-questions: ["How do I register a device?"]
+---
+# Register a device
+
+```powershell
+$body = @{
+  id = "sensor-1"
+  display_name = "Sensor 1"
+  labels = @{ site = "pune" }
+} | ConvertTo-Json
+Invoke-RestMethod `
+  -Uri "http://127.0.0.1:8090/v2/devices" `
+  -Method Post `
+  -Body $body
+Invoke-RestMethod -Uri "http://127.0.0.1:8090/v2/devices/sensor-1"
+```
+"""
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    (tmp_path / "docs/openapi/v2").mkdir(parents=True)
+    (tmp_path / "docs/openapi/v2/device-api.yaml").write_text(yaml.safe_dump(SPEC))
+    (tmp_path / "docs/guide").mkdir()
+    (tmp_path / "docs/guide/register.md").write_text(GOOD_PAGE)
+    return tmp_path
+
+
+def make_brief(**overrides) -> dict:
+    data = {
+        "id": "DOCS-7", "title": "Register a device", "status": "draft",
+        "owner": "writer", "sme": "sme", "audience": ["developer"],
+        "user_task": "Register a test device and read it back", "doc_type": "how-to",
+        "target_release": "2.1",
+        "contract": {"spec": "docs/openapi/v2/device-api.yaml", "operations": ["register", "get"]},
+        "pages": [{"path": "docs/guide/register.md", "action": "update"}],
+        "evidence": [], "conflicts": [],
+        "verify": {"question": "How do I register a device?", "expected_page": "docs/guide/register.md"},
+    }
+    data.update(overrides)
+    return data
+
+
+def errors(findings):
+    return [f.message for f in findings if f.level == "error"]
+
+
+# --- briefs -----------------------------------------------------------------
+
+def test_valid_draft_brief_has_no_errors(repo):
+    assert errors(briefs.validate(make_brief(), repo, where="briefs/DOCS-7.yaml")) == []
+
+
+def test_brief_catches_unknown_operation_and_missing_page(repo):
+    data = make_brief(contract={"spec": "docs/openapi/v2/device-api.yaml", "operations": ["nope"]},
+                      pages=[{"path": "docs/missing.md", "action": "update"}])
+    msgs = errors(briefs.validate(data, repo))
+    assert any("`nope`" in m for m in msgs)
+    assert any("does not exist" in m for m in msgs)
+
+
+def test_brief_file_name_must_match_id(repo):
+    assert any("file name" in m for m in errors(briefs.validate(make_brief(), repo, where="briefs/OTHER-1.yaml")))
+
+
+def test_ready_brief_needs_approved_evidence_and_no_open_conflicts(repo):
+    data = make_brief(status="ready", conflicts=[{"description": "x", "status": "open"}])
+    msgs = errors(briefs.validate(data, repo))
+    assert any("open conflict" in m for m in msgs)
+    assert any("approved evidence" in m for m in msgs)
+
+
+def test_schema_errors_are_reported(repo):
+    data = make_brief(doc_type="novel")
+    assert any("schema" in m for m in errors(briefs.validate(data, repo)))
+
+
+def test_save_round_trip_keeps_schema_order(repo):
+    path = repo / "briefs/DOCS-7.yaml"
+    briefs.save(path, {"verify": make_brief()["verify"], **{k: v for k, v in make_brief().items() if k != "verify"}})
+    text = path.read_text()
+    assert text.index("id:") < text.index("pages:") < text.index("verify:")
+    assert briefs.load(path) == make_brief() | {"verify": make_brief()["verify"]}
+
+
+# --- examples ---------------------------------------------------------------
+
+def test_good_examples_pass(repo):
+    ops = list(load_operations(str(repo / "docs/openapi/v2/device-api.yaml")).values())
+    assert errors(examples.check_page(repo / "docs/guide/register.md", ops, ("/v2/",))) == []
+
+
+def test_example_drift_is_caught(repo):
+    page = repo / "docs/guide/bad.md"
+    page.write_text("""```powershell
+$body = @{ id = "a"; colour = "red" }
+Invoke-RestMethod -Uri "http://127.0.0.1:8090/v2/devices" -Method Post -Body $body
+Invoke-RestMethod -Uri "http://127.0.0.1:8090/v2/devices/a" -Method Delete
+Invoke-RestMethod -Uri "http://127.0.0.1:8090/v2/fleets"
+```
+```bash
+curl -X POST http://127.0.0.1:8090/v2/devices -d '{"id": "a", "display_name": "A"}'
+```
+""")
+    ops = list(load_operations(str(repo / "docs/openapi/v2/device-api.yaml")).values())
+    msgs = errors(examples.check_page(page, ops, ("/v2/",)))
+    assert any("`colour`" in m for m in msgs)
+    assert any("`display_name` is missing" in m for m in msgs)
+    assert any("DELETE is not allowed" in m for m in msgs)
+    assert any("/v2/fleets" in m for m in msgs)
+    assert len(msgs) == 4  # the curl call is valid
+
+
+def test_mentioned_in_does_not_match_longer_paths(repo):
+    ops = load_operations(str(repo / "docs/openapi/v2/device-api.yaml"))
+    assert ops["get"].mentioned_in("GET /v2/devices/abc")
+    assert not ops["get"].mentioned_in("GET /v2/devices/abc/agent-status")
+    assert not ops["list"].mentioned_in("GET /v2/devices/abc")
+
+
+# --- evidence ---------------------------------------------------------------
+
+class FakeRag:
+    def __init__(self, results=None, answer=None):
+        self.results = results or []
+        self._answer = answer or {}
+
+    def search(self, query, limit=5):
+        return self.results
+
+    def answer(self, query, limit=5):
+        return self._answer
+
+
+def test_evidence_adds_contract_and_rag_items_once(repo):
+    rag = FakeRag([{"source_path": "developers/a.md", "heading_path": ["A", "B"], "content": "Some text"}])
+    data, notes = evidence.gather(make_brief(), repo, rag)
+    assert [e["found_by"] for e in data["evidence"]] == ["contract", "contract", "rag"]
+    assert all(e["status"] == "candidate" for e in data["evidence"])
+    data, _ = evidence.gather(data, repo, rag)
+    assert len(data["evidence"]) == 3  # re-running does not duplicate
+
+
+def test_evidence_turns_example_drift_into_open_conflicts(repo):
+    (repo / "docs/guide/register.md").write_text(GOOD_PAGE.replace('display_name = "Sensor 1"', 'name = "Sensor 1"'))
+    data, notes = evidence.gather(make_brief(), repo, None)
+    descriptions = [c["description"] for c in data["conflicts"]]
+    assert any("`name`" in d for d in descriptions)
+    assert all(c["status"] == "open" for c in data["conflicts"])
+
+
+# --- drafting ---------------------------------------------------------------
+
+def ready_brief():
+    return make_brief(status="ready", evidence=[
+        {"id": "E1", "source": "spec", "claim": "POST /v2/devices registers a device", "status": "approved"},
+        {"id": "E2", "source": "rag", "claim": "unreviewed rumour", "status": "candidate"},
+    ])
+
+
+def completion(**overrides):
+    reply = {"pages": [{"path": "docs/guide/register.md", "content": "# New\n"}],
+             "open_questions": ["Is labels required?"], "evidence_used": {"docs/guide/register.md": ["E1"]}}
+    reply.update(overrides)
+    return json.dumps(reply)
+
+
+def test_prompt_contains_only_approved_evidence(repo):
+    prompt = draft.build_prompt(ready_brief(), repo, today="2026-12-11")
+    assert "registers a device" in prompt and "unreviewed rumour" not in prompt
+    assert "2026-12-11" in prompt
+
+
+def test_draft_refuses_unready_brief(repo):
+    with pytest.raises(draft.DraftError, match="not `ready`"):
+        draft.run(make_brief(), repo, completion=completion())
+
+
+def test_draft_writes_pages_and_records_provenance(repo):
+    result, prov = draft.run(ready_brief(), repo, model="m", completion=completion())
+    assert (repo / "docs/guide/register.md").read_text() == "# New\n"
+    assert prov["model"] == "m" and prov["prompt"] == draft.PROMPT_VERSION
+    assert "Is labels required?" in draft.pr_body(ready_brief(), result, prov)
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"pages": [{"path": "docs/other.md", "content": "x"}]}, "outside the brief"),
+    ({"pages": []}, "skipped pages"),
+    ({"evidence_used": {"docs/guide/register.md": ["E2"]}}, "not approved"),
+])
+def test_draft_rejects_bad_model_output(repo, bad, message):
+    with pytest.raises(draft.DraftError, match=message):
+        draft.run(ready_brief(), repo, completion=completion(**bad))
+
+
+def test_draft_accepts_fenced_json(repo):
+    draft.run(ready_brief(), repo, completion="```json\n" + completion() + "\n```")
+
+
+# --- evals ------------------------------------------------------------------
+
+def test_evals_flag_unsupported_terms_and_missing_operations(repo):
+    (repo / "docs/guide/register.md").write_text(GOOD_PAGE + "\nSet `retry_budget` to 5. TODO check.\n")
+    data = make_brief(contract={"spec": "docs/openapi/v2/device-api.yaml", "operations": ["register", "list"]})
+    found = evals.run(data, repo, changed=[])
+    text = " ".join(f.message for f in found)
+    assert "`retry_budget`" in text
+    assert "leftover marker `TODO`" in text
+    assert "not changed in this PR" in text
+    assert "GET /v2/devices" not in text  # list is mentioned via the POST example's URL
+
+
+# --- state machine ----------------------------------------------------------
+
+def test_transitions_respect_human_gates_and_order():
+    states = load_states()
+    check_transition("evidence", "brief_review", states)
+    check_transition("drafting", "in_review", states)
+    check_transition("published", "verified", states)
+    with pytest.raises(JiraError, match="human decision"):
+        check_transition("brief_review", "drafting", states)
+    with pytest.raises(JiraError, match="can only move"):
+        check_transition("evidence", "done", states)
+
+
+def test_every_stage_has_a_jira_status():
+    states = load_states()
+    assert set(states["stages"]) == set(states["jira_status"])
+    for stage in states["stages"].values():
+        assert stage["next"] is None or stage["next"] in states["stages"]
+
+
+# --- verify and maintain ----------------------------------------------------
+
+def test_page_urls_and_relative_paths():
+    site = "https://x.github.io/S/"
+    assert page_url(site, "docs/a/b.md") == "https://x.github.io/S/a/b/"
+    assert page_url(site, "docs/a/index.md") == "https://x.github.io/S/a/"
+    assert page_url(site, "docs/index.md") == "https://x.github.io/S/"
+    assert docs_relative("../docs/a/b.md") == "a/b.md"
+    assert docs_relative("docs/a/b.md") == "a/b.md"
+    assert docs_relative("a/b.md") == "a/b.md"
+
+
+def test_citation_check(repo):
+    good = FakeRag(answer={"answer": "...", "sources": [{"source_path": "guide/register.md"}]})
+    bad = FakeRag(answer={"answer": "...", "sources": [{"source_path": "guide/other.md"}]})
+    empty = FakeRag(answer={"answer": "no", "sources": []})
+    assert verify.check_citation(make_brief(), good)[0] == []
+    assert "not `guide/register.md`" in verify.check_citation(make_brief(), bad)[0][0].message
+    assert "no cited answer" in verify.check_citation(make_brief(), empty)[0][0].message
+
+
+def test_freshness_flags_overdue_pages(repo):
+    found = maintain.freshness(repo, today=dt.date(2026, 12, 11))
+    assert len(found) == 1 and "overdue" in found[0].message
+
+
+# --- the real repository ----------------------------------------------------
+
+def test_repository_briefs_are_valid():
+    for path in briefs.find_briefs(REPO):
+        rel = path.relative_to(REPO).as_posix()
+        assert errors(briefs.validate(briefs.load(path), REPO, where=rel)) == [], rel
+
+
+def test_repository_v2_examples_match_the_contract():
+    specs = [str(p) for p in (REPO / "docs/openapi/v2").glob("*.yaml")]
+    from docflow.openapi import load_all
+    ops = load_all(specs)
+    for page in (REPO / "docs").rglob("*.md"):
+        assert errors(examples.check_page(page, ops, ("/v2/",))) == [], page

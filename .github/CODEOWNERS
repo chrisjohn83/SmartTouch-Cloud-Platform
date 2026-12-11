@@ -6,3 +6,13 @@
 
 # Developer onboarding reviewers
 /docs/Developer-onboarding/ @technical-reviewer
+
+# Docflow: briefs need an SME, the API how-tos need the writer and an SME,
+# and the workflow agent itself needs a maintainer.
+# Replace these placeholders with real users or teams (@org/team) before turning on
+# "Require review from Code Owners" in the main branch ruleset.
+/briefs/ @technical-reviewer
+/docs/developers/get-started/ @peer-reviewer @technical-reviewer
+/docflow/ @peer-reviewer
+/.github/workflows/docflow-*.yml @peer-reviewer
+/.github/workflows/docs-gate.yml @peer-reviewer

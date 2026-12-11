@@ -1,0 +1,161 @@
+name: Docs gate
+
+# The one required status check for main. It runs on every PR (no path filter on the
+# trigger), decides internally which checks apply, and always reports a result, so a
+# path-filtered check can never leave a PR waiting on a pending status.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      openapi: ${{ steps.filter.outputs.openapi }}
+      docs: ${{ steps.filter.outputs.docs }}
+      docflow: ${{ steps.filter.outputs.docflow }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            api:
+              - "services/platform-api-v2/**"
+              - "docs/openapi/v2/**"
+              - "docs/assets/openapi/*-api-v2.yaml"
+            openapi:
+              - "docs/openapi/**"
+              - "redocly.yaml"
+            docs:
+              - "docs/**"
+              - "briefs/**"
+              - "mkdocs.yml"
+            docflow:
+              - "docflow/**"
+              - "briefs/**"
+
+  # Reuse the existing contract workflows instead of copying their steps.
+  platform-api-v2:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    uses: ./.github/workflows/platform-api-v2.yml
+
+  openapi-conformance:
+    needs: changes
+    if: needs.changes.outputs.openapi == 'true'
+    uses: ./.github/workflows/openapi-conformance.yml
+
+  openapi-breaking-changes:
+    needs: changes
+    if: needs.changes.outputs.openapi == 'true'
+    uses: ./.github/workflows/openapi-breaking-changes.yml
+
+  docs-checks:
+    name: Briefs, examples, style, and build
+    needs: changes
+    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    env:
+      BASE: origin/${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: |
+          pip install -r docflow/requirements.txt
+          pip install mkdocs==1.6.1 mkdocs-material==9.6.14 pymdown-extensions==10.16.1
+          npm ci --include=dev
+      - name: Validate changed briefs
+        run: python -m docflow brief validate --changed-from "$BASE"
+      - name: Check API examples against the V2 contract
+        # When the contract changes, check every page; otherwise only the changed pages.
+        run: |
+          if [ "${{ needs.changes.outputs.api }}" = "true" ]; then
+            python -m docflow examples
+          else
+            python -m docflow examples --changed-from "$BASE"
+          fi
+      - name: textlint changed pages
+        run: |
+          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$BASE...HEAD" -- 'docs/**/*.md')
+          if [ ${#files[@]} -gt 0 ]; then npx textlint "${files[@]}"; else echo "No changed pages."; fi
+      - name: Strict MkDocs build
+        run: mkdocs build --strict
+
+  docflow-tests:
+    needs: changes
+    if: needs.changes.outputs.docflow == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+      - run: python -m pytest -q docflow/tests
+
+  # Advisory: AI/heuristic draft findings for reviewers. Never part of the gate.
+  draft-evals:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+      - run: python -m docflow eval --changed-from "origin/${{ github.base_ref }}" --out evals.md
+      - name: Post or update the advisory comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          { echo "<!-- docflow-evals -->"; echo "**Docflow draft evals (advisory, not blocking)**"; echo; cat evals.md; } > comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+                 --jq '.[] | select(.body | startswith("<!-- docflow-evals -->")) | .id' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
+          else
+            gh pr comment "$PR" --body-file comment.md
+          fi
+
+  docs-gate:
+    name: docs-gate
+    if: always()
+    needs: [changes, platform-api-v2, openapi-conformance, openapi-breaking-changes, docs-checks, docflow-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All applicable checks passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "Job results: $RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "::error::One or more required documentation checks failed."
+            exit 1
+          fi
