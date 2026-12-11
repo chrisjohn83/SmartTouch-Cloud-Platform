@@ -68,6 +68,14 @@ jobs:
           python -m ai_docs.ingest --docs-root ../docs --output build/chunks.jsonl --exclude "test-*.md"
           python -m ai_docs.index_openai --input build/chunks.jsonl --output build/embedded-chunks.jsonl
           python -m ai_docs.import_postgres --input build/embedded-chunks.jsonl
+      - name: Retrieval eval on the new index (existing ai-docs evaluator)
+        working-directory: ai-docs
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          python -m ai_docs.evaluate_retrieval --index build/embedded-chunks.jsonl \
+            --cases tests/fixtures/retrieval-evaluation.json | tee retrieval-eval.txt
+          cat retrieval-eval.txt >> "$GITHUB_STEP_SUMMARY"
 
   verify:
     needs: [find, rag-sync]

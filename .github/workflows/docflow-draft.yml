@@ -68,13 +68,20 @@ jobs:
           git config user.name "docflow[bot]"
           git config user.email "docflow-bot@users.noreply.github.com"
           git switch -c "$BRANCH"
-          python -m docflow draft "$ISSUE" --pr-body pr-body.md
+          if ! python -m docflow draft "$ISSUE" --pr-body pr-body.md; then
+            # Guardrail or validation rejection: nothing was written. Tell the owner in Jira.
+            python -m docflow jira comment "$ISSUE" --body-file pr-body.md || true
+            exit 1
+          fi
 
-      - name: Check the draft's examples (reported in the PR body, enforced by docs-gate)
+      - name: Score the draft (reported in the PR body; docs-gate enforces the blocking checks)
         run: |
-          pages=$(python -c "import yaml,sys; print(' '.join(p['path'] for p in yaml.safe_load(open('briefs/$ISSUE.yaml'))['pages']))")
-          python -m docflow examples $pages --out examples.md || true
-          { echo; cat examples.md; } >> pr-body.md
+          python -m docflow eval --brief "$ISSUE" --out evals.md --json evals.json
+          { echo; cat evals.md; } >> pr-body.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: draft-evals-${{ env.ISSUE }}
+          path: evals.json
 
       - name: Commit, push, and open the draft PR
         env:

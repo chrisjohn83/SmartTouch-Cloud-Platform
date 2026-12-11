@@ -1,13 +1,18 @@
 id: DOCS-1
 title: 'Device API V2: register and inspect a test device'
 status: draft
+profile: api-how-to
 owner: TODO-writer
 sme: TODO-sme
 audience:
 - developer
 user_task: Register a test device with Device API V2, inspect it, and confirm its agent status from Windows
   PowerShell or the API Playground.
-doc_type: how-to
+must_cover:
+- Register a device with POST /v2/devices and the required id and display_name fields
+- Inspect the device with GET /v2/devices/{device_id}
+- Check agent status with GET /v2/devices/{device_id}/agent-status
+- Explain why a new sandbox device starts with agent_status unknown
 target_release: TODO
 contract:
   spec: docs/openapi/v2/device-api.yaml

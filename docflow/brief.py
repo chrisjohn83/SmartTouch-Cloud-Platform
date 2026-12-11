@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator
 
+from . import profiles
 from .common import PACKAGE_DIR, Finding
 from .openapi import load_operations
 
@@ -45,18 +46,21 @@ def save(path: Path, brief: dict) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def scaffold(key: str, title: str, owner: str = "", sme: str = "", jira_url: str = "") -> dict:
+def scaffold(key: str, title: str, owner: str = "", sme: str = "", jira_url: str = "", profile: str = "user-guide") -> dict:
+    profiles.get(profile)  # fail early on a typo
     brief = {
         "id": key,
         "title": title,
         "status": "draft",
+        "profile": profile,
         "owner": owner or "TODO-writer",
         "sme": sme or "TODO-sme",
         "audience": ["developer"],
         "user_task": "TODO: describe what the reader is trying to get done",
-        "doc_type": "how-to",
+        "must_cover": [],
         "target_release": "TODO",
-        "pages": [{"path": "docs/TODO.md", "action": "update"}],
+        "sources": [],
+        "pages": [{"path": "docs/TODO.md", "action": "create"}],
         "evidence": [],
         "conflicts": [],
         "verify": {"question": "TODO: a question the published page should answer", "expected_page": "docs/TODO.md"},
@@ -76,6 +80,32 @@ def validate(brief: dict, root: Path, *, require_ready: bool = False, where: str
 
     if where and Path(where).stem != brief["id"]:
         findings.append(Finding("error", f"file name must match id `{brief['id']}`", where))
+
+    try:
+        profile = profiles.get(brief["profile"])
+    except KeyError as error:
+        findings.append(Finding("error", str(error), where))
+        return findings
+    if brief["profile"] in profiles.API_PROFILES and not brief.get("contract"):
+        findings.append(Finding("error", f"profile `{brief['profile']}` needs a `contract` (OpenAPI spec and operations)", where))
+    if profile.get("steps") and brief.get("doc_type") in ("reference", "explanation"):
+        findings.append(Finding("warning", f"doc_type `{brief['doc_type']}` conflicts with the procedural profile `{brief['profile']}`", where))
+
+    from .guardrails import config as guardrail_config  # local import: guardrails imports common only
+    limit = guardrail_config()["limits"]["max_pages_per_brief"]
+    if len(brief["pages"]) > limit:
+        findings.append(Finding("error", f"{len(brief['pages'])} pages; split briefs larger than {limit} pages", where))
+
+    for source in brief.get("sources") or []:
+        if source["kind"] == "file":
+            if not source.get("path"):
+                findings.append(Finding("error", "file source needs a `path`", where))
+            elif not (root / source["path"]).is_file():
+                findings.append(Finding("error", f"source file not found: {source['path']}", where))
+        elif source["kind"] == "note" and not source.get("text"):
+            findings.append(Finding("error", "note source needs `text`", where))
+        elif source["kind"] in ("jira", "url") and not source.get("summary"):
+            findings.append(Finding("warning", f"{source['kind']} source has no `summary`, so it adds no evidence", where))
 
     for field in ("owner", "sme", "user_task", "target_release"):
         if str(brief.get(field, "")).startswith("TODO"):
@@ -116,7 +146,16 @@ def validate(brief: dict, root: Path, *, require_ready: bool = False, where: str
     if expected not in page_paths and not (root / expected).is_file():
         findings.append(Finding("error", f"verify.expected_page is neither in pages nor on disk: {expected}", where))
 
+    from .maintain import is_published  # local import avoids a cycle at module load
+    try:
+        if not is_published(root, expected):
+            findings.append(Finding("warning", f"{expected} is excluded from the site in mkdocs.yml, so post-publish verification will fail", where))
+    except Exception:
+        pass
+
     if brief["status"] == "ready" or require_ready:
+        if not brief.get("must_cover"):
+            findings.append(Finding("warning", "no `must_cover` acceptance criteria; the coverage eval will have nothing to check", where))
         open_conflicts = [c for c in brief.get("conflicts") or [] if c["status"] == "open"]
         if open_conflicts:
             findings.append(Finding("error", f"{len(open_conflicts)} open conflict(s); resolve before the brief is ready", where))

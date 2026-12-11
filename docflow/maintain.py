@@ -32,6 +32,10 @@ def published_pages(root: Path) -> list[Path]:
     return pages
 
 
+def is_published(root: Path, page: str) -> bool:
+    return (root / page) in set(published_pages(root)) or not (root / page).is_file()
+
+
 def freshness(root: Path, today: dt.date | None = None) -> list[Finding]:
     today = today or dt.date.today()
     findings = []
@@ -63,4 +67,19 @@ def coverage(root: Path, spec_globs: tuple[str, ...] = ("docs/openapi/v2/*.yaml"
     for op in load_all(specs):
         if not op.mentioned_in(corpus):
             findings.append(Finding("info", f"no task page shows `{op.method.upper()} {op.path}` ({op.summary})", Path(op.spec).name))
+    return findings
+
+
+def guardrail_scan(root: Path) -> list[Finding]:
+    """Existing guardrail problems anywhere on the published site (reported, never blocking)."""
+    from . import guardrails
+
+    findings = []
+    for path in published_pages(root):
+        rel = path.relative_to(root).as_posix()
+        for f in guardrails.check_page(rel, path.read_text(encoding="utf-8"), None, stage="pr"):
+            if f.rule in ("G-UNSUPPORTED-COMMAND", "G-URL"):
+                continue
+            f.level = "warning"
+            findings.append(f)
     return findings

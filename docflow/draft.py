@@ -13,19 +13,25 @@ from pathlib import Path
 
 import yaml
 
-from .common import PACKAGE_DIR
+from . import guardrails, profiles
+from .common import PACKAGE_DIR, Finding
 
-PROMPT_VERSION = "draft_v1"
+PROMPT_VERSION = "draft_v2"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # same model family the release-notes pipeline uses
 
 
 class DraftError(RuntimeError):
-    pass
+    def __init__(self, message: str, findings: list[Finding] | None = None):
+        super().__init__(message)
+        self.findings = findings or []
 
 
-def build_prompt(brief: dict, root: Path, today: str | None = None) -> str:
+def build_prompt(brief: dict, root: Path, today: str | None = None) -> tuple[str, list[Finding]]:
+    """Return the prompt and the input-guardrail findings (redactions, dropped evidence)."""
     template = (PACKAGE_DIR / "prompts" / f"{PROMPT_VERSION}.md").read_text(encoding="utf-8")
     approved = [e for e in brief.get("evidence") or [] if e["status"] == "approved"]
+    approved, input_findings = guardrails.screen_evidence(approved)
+    profile = profiles.get(brief["profile"])
     evidence = "\n".join(
         f"- {e['id']} [{e['source']}{' :: ' + e['locator'] if e.get('locator') else ''}] {e['claim']}"
         for e in approved
@@ -36,16 +42,28 @@ def build_prompt(brief: dict, root: Path, today: str | None = None) -> str:
         current = path.read_text(encoding="utf-8") if path.is_file() else "(new page)"
         note = f"\nWriter notes: {page['notes']}" if page.get("notes") else ""
         pages.append(f"### {page['path']} ({page['action']}){note}\n\n{current}")
-    public_brief = {k: v for k, v in brief.items() if k not in {"evidence", "provenance"}}
-    return template.format(
+    issues = [f"- {c['description']} → {c.get('resolution', '')}" for c in brief.get("conflicts") or []
+              if c["status"] == "resolved" and c["description"].startswith("Existing page issue")]
+    public_brief = {k: v for k, v in brief.items() if k not in {"evidence", "provenance", "conflicts"}}
+    prompt = template.format(
+        profile=brief["profile"],
+        doc_type=profiles.diataxis(brief),
+        profile_guidance=profile.get("guidance", "").strip(),
+        sections=", ".join(s["name"] for s in profile.get("sections") or []) or "none required",
+        must_cover="\n".join(f"  - {c}" for c in brief.get("must_cover") or []) or "  (none)",
         audience=", ".join(brief["audience"]),
         user_task=brief["user_task"],
-        doc_type=brief["doc_type"],
         today=today or dt.date.today().isoformat(),
+        issues="\n".join(issues) or "(none)",
         brief_yaml=yaml.safe_dump(public_brief, sort_keys=False, allow_unicode=True),
         evidence=evidence,
         pages="\n\n".join(pages),
     )
+    prompt, redactions = guardrails.redact(prompt)
+    limit = guardrails.config()["limits"]["max_prompt_chars"]
+    if len(prompt) > limit:
+        raise DraftError(f"prompt is {len(prompt)} characters (limit {limit}); split the brief or trim evidence")
+    return prompt, input_findings + redactions
 
 
 def _parse(text: str) -> dict:
@@ -65,8 +83,9 @@ def check_output(result: dict, brief: dict) -> dict:
     if not isinstance(pages, list):
         raise DraftError("`pages` missing from model output")
     got = {p.get("path") for p in pages if isinstance(p, dict)}
-    if got - expected:
-        raise DraftError(f"model wrote pages outside the brief: {sorted(got - expected)}")
+    scope = guardrails.scope_finding(sorted(got - expected))
+    if scope is not None:
+        raise DraftError(f"model wrote pages outside the brief: {sorted(got - expected)}", [scope])
     if expected - got:
         raise DraftError(f"model skipped pages: {sorted(expected - got)}")
     for page in pages:
@@ -92,16 +111,37 @@ def call_model(prompt: str, model: str, max_tokens: int = 16000) -> str:
     return "".join(block.text for block in response.content if getattr(block, "type", "") == "text")
 
 
+def output_guardrails(result: dict, brief: dict, root: Path, support: str) -> list[Finding]:
+    findings: list[Finding] = []
+    for page in result["pages"]:
+        path = root / page["path"]
+        old = path.read_text(encoding="utf-8") if path.is_file() else None
+        findings += guardrails.check_page(page["path"], page["content"], old, stage="draft",
+                                          profile=brief["profile"], support=support)
+    return findings
+
+
 def run(brief: dict, root: Path, model: str | None = None, completion: str | None = None) -> tuple[dict, dict]:
-    """Return (result, provenance). `completion` lets tests inject a model reply."""
+    """Return (result, provenance). `completion` lets tests inject a model reply.
+
+    Raises DraftError (with .findings) when a process or output guardrail blocks the draft;
+    nothing is written in that case.
+    """
+    from .evals import support_text  # lazy: evals imports this module
+
     if brief["status"] != "ready":
         raise DraftError("brief is not `ready`; the SME must approve it first")
     if any(c["status"] == "open" for c in brief.get("conflicts") or []):
         raise DraftError("brief has open conflicts")
     model = model or os.environ.get("DOCFLOW_MODEL", DEFAULT_MODEL)
-    prompt = build_prompt(brief, root)
+    prompt, input_findings = build_prompt(brief, root)
     text = completion if completion is not None else call_model(prompt, model)
     result = check_output(_parse(text), brief)
+    output_findings = output_guardrails(result, brief, root, support_text(brief, root))
+    blocking = [f for f in output_findings if f.level == "error"]
+    if blocking:
+        raise DraftError(f"{len(blocking)} guardrail violation(s); no files were written", output_findings)
+    result["guardrails"] = input_findings + output_findings
     for page in result["pages"]:
         path = root / page["path"]
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,13 +160,16 @@ def run(brief: dict, root: Path, model: str | None = None, completion: str | Non
 def pr_body(brief: dict, result: dict, provenance: dict) -> str:
     lines = [
         f"## Draft for {brief['id']}: {brief['title']}", "",
-        f"Generated by `{provenance['model']}` with prompt `{provenance['prompt']}` from the approved brief "
+        f"Profile `{brief['profile']}`. Generated by `{provenance['model']}` with prompt `{provenance['prompt']}` from the approved brief "
         f"`briefs/{brief['id']}.yaml`. Treat it as a first draft.", "",
         "### Pages", "",
     ]
     for page in result["pages"]:
         used = ", ".join(result.get("evidence_used", {}).get(page["path"], [])) or "none recorded"
         lines.append(f"- `{page['path']}` (evidence: {used})")
+    lines += ["", "### Guardrails", ""]
+    notes = result.get("guardrails") or []
+    lines += [f.line() for f in notes] or ["- ✅ Input and output guardrails passed with no findings."]
     lines += ["", "### Open questions", ""]
     lines += [f"- [ ] {q}" for q in result["open_questions"]] or ["- None raised."]
     lines += ["", "### Review", "",

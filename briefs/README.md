@@ -15,5 +15,11 @@ evidence the content may rely on, and how to verify the page after publishing.
 3. Check `audience`, `user_task`, `pages`, and the `verify` question.
 4. Set `status: ready`, then approve and merge the PR.
 
-`DOCS-1.yaml` is the Device API V2 pilot. Rename it to the real Jira key, and replace the
-`TODO` owner, SME, and target release values.
+Pilots, one per kind of guide:
+
+- `DOCS-1.yaml`: Device API V2 how-to (`api-how-to`)
+- `DOCS-2.yaml`: Windows local development setup (`installation`). Its conflicts include
+  the personal `C:\Users\chris` paths and the 8080 vs 8090 port question.
+- `DOCS-3.yaml`: deploying and rolling back a service (`deployment`)
+
+Rename each to its real Jira key, and replace the `TODO` owner, SME, and target release values.

@@ -84,6 +84,9 @@ jobs:
           npm ci --include=dev
       - name: Validate changed briefs
         run: python -m docflow brief validate --changed-from "$BASE"
+      - name: Guardrails on lines added by this PR
+        # Blocking rules (pr: block in docflow/guardrails.yaml) fail the gate; warnings are reported.
+        run: python -m docflow guard --changed-from "$BASE"
       - name: Check API examples against the V2 contract
         # When the contract changes, check every page; otherwise only the changed pages.
         run: |
@@ -110,8 +113,11 @@ jobs:
           python-version: "3.12"
       - run: pip install -r docflow/requirements.txt
       - run: python -m pytest -q docflow/tests
+      - name: Golden eval suite (evals and guardrails must behave as labelled)
+        run: python -m docflow eval-suite
 
-  # Advisory: AI/heuristic draft findings for reviewers. Never part of the gate.
+  # Advisory: scored evals for reviewers. Never part of the gate. Set the repository
+  # variable DOCFLOW_JUDGE=true to add the LLM rubric (E-JUDGE) on same-repo PRs.
   draft-evals:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
@@ -128,14 +134,32 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r docflow/requirements.txt
-      - run: python -m docflow eval --changed-from "origin/${{ github.base_ref }}" --out evals.md
+      - name: Run evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          JUDGE: ${{ vars.DOCFLOW_JUDGE == 'true' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          extra=""; if [ "$JUDGE" = "true" ]; then extra="--judge"; fi
+          python -m docflow eval --changed-from "origin/${{ github.base_ref }}" --out evals.md --json evals.json $extra
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docflow-evals
+          path: evals.json
+          if-no-files-found: ignore
       - name: Post or update the advisory comment
         if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          { echo "<!-- docflow-evals -->"; echo "**Docflow draft evals (advisory, not blocking)**"; echo; cat evals.md; } > comment.md
+          {
+            echo "<!-- docflow-evals -->"
+            echo "**Docflow evals (advisory, not blocking)**"
+            echo
+            cat evals.md
+            echo
+            echo "_Reviewers: record whether each finding was useful or noise in \`docflow/calibration.csv\` so rules can be promoted to guardrails or tuned._"
+          } > comment.md
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
                  --jq '.[] | select(.body | startswith("<!-- docflow-evals -->")) | .id' | head -n1)
           if [ -n "$id" ]; then

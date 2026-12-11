@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 from . import brief as briefs
-from . import draft, evals, evidence, examples, maintain, verify
-from .common import Finding, changed_files, has_errors, render_findings, write_step_summary
+from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
+from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
 from .jira import Jira, JiraError
 from .openapi import load_all
 from .rag import RagClient, RagError
@@ -54,7 +54,7 @@ def cmd_brief_new(args) -> int:
     if path.exists():
         print(f"{path.relative_to(root)} already exists; leaving it as is")
         return 0
-    briefs.save(path, briefs.scaffold(args.key, args.title, args.owner, args.sme, args.jira_url))
+    briefs.save(path, briefs.scaffold(args.key, args.title, args.owner, args.sme, args.jira_url, args.profile))
     print(f"created {path.relative_to(root)}")
     return 0
 
@@ -126,13 +126,20 @@ def cmd_draft(args) -> int:
         _emit("Brief is not ready for drafting", problems)
         return 1
     if args.dry_run:
-        print(draft.build_prompt(data, root))
+        prompt, notes = draft.build_prompt(data, root)
+        print(prompt)
+        for f in notes:
+            print(f.line(), file=sys.stderr)
         return 0
     completion = Path(args.completion).read_text(encoding="utf-8") if args.completion else None
     try:
         result, provenance = draft.run(data, root, model=args.model, completion=completion)
     except draft.DraftError as error:
-        print(f"draft failed: {error}", file=sys.stderr)
+        report = render_findings(f"Draft for {data['id']} rejected: {error}", error.findings)
+        print(report, file=sys.stderr)
+        write_step_summary(report)
+        if args.pr_body:
+            Path(args.pr_body).write_text(report, encoding="utf-8")
         return 1
     data.setdefault("provenance", []).append(provenance)
     briefs.save(path, data)
@@ -150,16 +157,87 @@ def cmd_eval(args) -> int:
     if args.brief:
         paths = [_resolve_brief(root, args.brief)]
     elif changed is not None:
-        paths = briefs.briefs_touching(root, changed)
+        paths = briefs.briefs_touching(root, changed, pages_only=True)
     else:
         paths = []
     if not paths:
-        _emit("Draft evals (advisory)", [Finding("info", "no brief is linked to the files in this PR")], args.out)
+        _emit("Draft evals (advisory)", [Finding("info", "no brief is linked to the pages in this PR")], args.out)
         return 0
+    report, payload = [], []
+    judge_completion = Path(args.judge_completion).read_text(encoding="utf-8") if args.judge_completion else None
     for path in paths:
         data = briefs.load(path)
-        _emit(f"Draft evals for {data['id']} (advisory)", evals.run(data, root, changed), args.out)
+        results = evals.run(data, root, args.changed_from, judge=args.judge,
+                            judge_completion=judge_completion, changed=changed)
+        report.append(evals.render(data, results))
+        payload.append(evals.to_json(data, results))
+    markdown = "\n".join(report)
+    print(markdown)
+    write_step_summary(markdown)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(markdown)
+    if args.json:
+        Path(args.json).write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return 0  # advisory: never fails the build
+
+
+def _page_profile(root: Path, page: str, linked: dict[str, dict]) -> str | None:
+    """Profile from a linked brief, else front matter `docflow-profile`, else a path/tag guess."""
+    if page in linked:
+        return linked[page]["profile"]
+    meta, _ = read_front_matter((root / page).read_text(encoding="utf-8"))
+    if meta.get("docflow-profile"):
+        return str(meta["docflow-profile"])
+    hints = " ".join([page.lower()] + [str(t).lower() for t in (meta.get("tags") or []) + (meta.get("task") or [])])
+    if "rollback" in hints or "deploy" in hints:
+        return "deployment"
+    if "install" in hints or "set-up" in hints or "setup" in hints:
+        return "installation"
+    if "troubleshoot" in hints:
+        return "troubleshooting"
+    return None
+
+
+def cmd_guard(args) -> int:
+    """Guardrails on lines added by a PR (stage `pr`). Blocking rules fail the command."""
+    root = _root(args)
+    files = args.files or [f for f in changed_files(args.changed_from, root) if f.startswith("docs/") and f.endswith(".md")]
+    linked: dict[str, dict] = {}
+    support_by_page: dict[str, str] = {}
+    for path in briefs.find_briefs(root):
+        try:
+            data = briefs.load(path)
+        except Exception:
+            continue
+        text = evals.support_text(data, root)
+        for page in data.get("pages") or []:
+            linked[page["path"]] = data
+            support_by_page[page["path"]] = text
+    findings: list[Finding] = []
+    for page in files:
+        if not (root / page).is_file():
+            continue
+        new = (root / page).read_text(encoding="utf-8")
+        old = evals.previous_version(root, page, args.changed_from) if args.changed_from else None
+        findings += guardrails.check_page(page, new, old, stage="pr", profile=_page_profile(root, page, linked),
+                                          support=support_by_page.get(page, ""))
+    _emit(f"Guardrails on changed lines ({len(files)} page(s))", findings, args.out)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_eval_suite(args) -> int:
+    report, ok = golden.run_suite()
+    print(report)
+    write_step_summary(report)
+    return 0 if ok else 1
+
+
+def cmd_calibration(args) -> int:
+    report = golden.calibration_report(Path(args.file))
+    print(report)
+    write_step_summary(report)
+    return 0
 
 
 def cmd_touched(args) -> int:
@@ -216,9 +294,11 @@ def cmd_maintain(args) -> int:
     root = _root(args)
     stale = maintain.freshness(root)
     gaps = maintain.coverage(root, tuple(args.spec))
+    risky = maintain.guardrail_scan(root)
     _emit("Stale or unowned pages", stale, args.out)
     _emit("Contract operations without a task page", gaps, args.out)
-    print(f"::notice::docflow maintain: {len(stale)} freshness and {len(gaps)} coverage finding(s)")
+    _emit("Guardrail issues in published pages", risky, args.out)
+    print(f"::notice::docflow maintain: {len(stale)} freshness, {len(gaps)} coverage, {len(risky)} guardrail finding(s)")
     return 0
 
 
@@ -232,6 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
     brief = sub.add_parser("brief", help="create or validate briefs").add_subparsers(dest="brief_cmd", required=True)
     p = brief.add_parser("new", help="scaffold briefs/<KEY>.yaml")
     p.add_argument("key"); p.add_argument("--title", required=True)
+    p.add_argument("--profile", default="user-guide", help="see docflow/profiles.yaml")
     p.add_argument("--owner", default=""); p.add_argument("--sme", default=""); p.add_argument("--jira-url", default="")
     p.set_defaults(func=cmd_brief_new)
     p = brief.add_parser("validate", help="schema and consistency checks")
@@ -257,9 +338,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pr-body")
     p.set_defaults(func=cmd_draft)
 
-    p = sub.add_parser("eval", help="advisory draft evals")
-    p.add_argument("--brief"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p = sub.add_parser("eval", help="advisory draft evals with scores")
+    p.add_argument("--brief"); p.add_argument("--changed-from"); p.add_argument("--out"); p.add_argument("--json")
+    p.add_argument("--judge", action="store_true", help="add the LLM rubric eval (needs ANTHROPIC_API_KEY)")
+    p.add_argument("--judge-completion", help="use a saved judge reply (testing)")
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("guard", help="guardrails on changed lines; fails on blocking rules")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.set_defaults(func=cmd_guard)
+
+    p = sub.add_parser("eval-suite", help="run the golden cases that test the evals and guardrails")
+    p.set_defaults(func=cmd_eval_suite)
+
+    p = sub.add_parser("calibration", help="precision per rule from reviewer feedback")
+    p.add_argument("--file", default=str(Path(__file__).parent / "calibration.csv"))
+    p.set_defaults(func=cmd_calibration)
 
     p = sub.add_parser("touched", help="print brief ids touched since a git ref, as JSON")
     p.add_argument("--changed-from", required=True)

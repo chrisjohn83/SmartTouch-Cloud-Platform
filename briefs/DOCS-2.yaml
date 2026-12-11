@@ -1,0 +1,149 @@
+id: DOCS-2
+title: Set up the Windows local development environment
+status: draft
+profile: installation
+owner: TODO-writer
+sme: TODO-sme
+audience:
+- developer
+user_task: Install the API and documentation tools on Windows, start the V2 API and the docs portal locally,
+  and confirm both respond.
+must_cover:
+- Supported Windows and Python versions
+- Create and activate the Python virtual environment
+- Install pinned dependencies from requirements.txt
+- Set SMARTTOUCH_API_V2_TOKEN to demo-token
+- Start the API with uvicorn on port 8090
+- Verify the API with the /health endpoint
+- Start the portal with mkdocs serve on port 8001
+- Troubleshoot a port that is already in use
+target_release: TODO
+sources:
+- kind: file
+  path: services/platform-api-v2/README.md
+  locator: Run locally
+- kind: file
+  path: services/platform-api-v2/requirements.txt
+- kind: file
+  path: services/platform-api-v2/Dockerfile
+- kind: file
+  path: .github/workflows/deploy.yml
+  locator: 16-35
+pages:
+- path: docs/developers/get-started/windows-local-development/index.md
+  action: update
+- path: docs/developers/get-started/windows-local-development/01-set-up-api-tools.md
+  action: update
+- path: docs/developers/get-started/windows-local-development/03-run-portal-and-api.md
+  action: update
+evidence:
+- id: E1
+  source: services/platform-api-v2/README.md
+  locator: Run locally
+  claim: |-
+    From this directory:
+
+    ```powershell
+    python -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install -r requirements.txt
+    $env:SMARTTOUCH_API_V2_TOKEN = "demo-token"
+    python -m uvicorn app.main:app --reload --port 8090
+    ```
+
+    Open `http://127.0.0.1:8090/docs`, select **Authorize**, and enter `demo-token`.
+  status: candidate
+  found_by: file
+- id: E2
+  source: services/platform-api-v2/requirements.txt
+  locator: dependencies
+  claim: 'Python dependencies: fastapi>=0.115,<1; uvicorn[standard]>=0.32,<1; httpx>=0.27,<1; pytest>=8,<10;
+    PyYAML>=6,<7'
+  status: candidate
+  found_by: file
+- id: E3
+  source: services/platform-api-v2/Dockerfile
+  locator: line 1
+  claim: FROM python:3.12-slim
+  status: candidate
+  found_by: file
+- id: E4
+  source: services/platform-api-v2/Dockerfile
+  locator: line 3
+  claim: ENV PYTHONDONTWRITEBYTECODE=1 \
+  status: candidate
+  found_by: file
+- id: E5
+  source: services/platform-api-v2/Dockerfile
+  locator: line 6
+  claim: WORKDIR /app
+  status: candidate
+  found_by: file
+- id: E6
+  source: services/platform-api-v2/Dockerfile
+  locator: line 13
+  claim: EXPOSE 8080
+  status: candidate
+  found_by: file
+- id: E7
+  source: services/platform-api-v2/Dockerfile
+  locator: line 15
+  claim: CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+  status: candidate
+  found_by: file
+- id: E8
+  source: .github/workflows/deploy.yml
+  locator: lines 16-35
+  claim: |-
+    validate:
+        runs-on: ubuntu-latest
+
+        steps:
+
+          - uses: actions/checkout@v5
+
+          - uses: actions/setup-python@v6
+            with:
+              python-version: "3.12"
+
+          - name: Install Dependencies
+            run: |
+              pip install mkdocs==1.6.1
+              pip install mkdocs-material==9.6.14
+              pip install pymdown-extensions==10.16.1
+              npm install -g markdownlint-cli
+              cargo install lychee
+              npm ci --include=dev
+  status: candidate
+  found_by: file
+conflicts:
+- description: 'Existing page issue G-LOCAL-PATH at docs/developers/get-started/windows-local-development/01-set-up-api-tools.md:29:
+    A personal machine path in published instructions: `Set-Location "C:\Users\chris\SmartTouch-Cloud-Platform\GitHub\SmartTouch-Cloud-P`'
+  evidence: []
+  status: open
+- description: 'Existing page issue G-LOCAL-PATH at docs/developers/get-started/windows-local-development/03-run-portal-and-api.md:21:
+    A personal machine path in published instructions: `Set-Location "C:\Users\chris\SmartTouch-Cloud-Platform\GitHub\SmartTouch-Cloud-P`'
+  evidence: []
+  status: open
+- description: 'Existing page issue G-LOCAL-PATH at docs/developers/get-started/windows-local-development/03-run-portal-and-api.md:37:
+    A personal machine path in published instructions: `Set-Location "C:\Users\chris\SmartTouch-Cloud-Platform\GitHub\SmartTouch-Cloud-P`'
+  evidence: []
+  status: open
+- description: 'Open question for the SME: which Windows versions and minimum Python version are supported?'
+  evidence: []
+  status: open
+- description: 'Open question for the SME: what should readers do when port 8090 or 8001 is already in
+    use?'
+  evidence: []
+  status: open
+- description: The Dockerfile exposes port 8080, but the guides run the API on 8090. Confirm which port
+    readers should use locally.
+  evidence:
+  - E1
+  - E6
+  - E7
+  status: open
+verify:
+  question: How do I run the SmartTouch V2 API and docs portal locally on Windows?
+  expected_page: docs/developers/get-started/windows-local-development/03-run-portal-and-api.md
+  expected_text: Run the portal and API locally

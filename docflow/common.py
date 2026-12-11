@@ -18,11 +18,13 @@ class Finding:
     level: str  # "error" | "warning" | "info"
     message: str
     where: str = ""
+    rule: str = ""  # guardrail or eval id, e.g. G-SECRET or E-STRUCTURE
 
     def line(self) -> str:
         icon = {"error": "❌", "warning": "⚠️", "info": "ℹ️"}.get(self.level, "-")
         loc = f"`{self.where}`: " if self.where else ""
-        return f"- {icon} {loc}{self.message}"
+        rule = f"**{self.rule}** " if self.rule else ""
+        return f"- {icon} {rule}{loc}{self.message}"
 
 
 def has_errors(findings: list[Finding]) -> bool:
