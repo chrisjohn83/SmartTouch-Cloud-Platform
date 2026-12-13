@@ -1,0 +1,26 @@
+# Keys: single-sourced values, like DITA keydefs. Use them in any page or snippet as
+# {{ key.name }} (dotted names only). A channel in channels.yml can override a value.
+# The web site, the RAG index, and DITA-OT output all resolve the same keys.
+
+product:
+  name: SmartTouch Cloud Platform
+  short: SmartTouch
+
+api:
+  v2:
+    host: 127.0.0.1
+    port: "8090"
+    base_url: http://127.0.0.1:8090
+    token_env: SMARTTOUCH_API_V2_TOKEN
+    sandbox_token: demo-token
+
+portal:
+  local_port: "8001"
+  local_url: http://127.0.0.1:8001/SmartTouch-Cloud-Platform/
+  site_url: https://chrisjohn83.github.io/SmartTouch-Cloud-Platform/
+
+versions:
+  python: "3.12"
+  mkdocs: "1.6.1"
+  mkdocs_material: "9.6.14"
+  pymdown_extensions: "10.16.1"

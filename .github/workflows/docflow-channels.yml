@@ -1,0 +1,114 @@
+name: Docflow channels
+
+# Multi-channel output from the same Markdown source. For every DITA channel in
+# docs/_reuse/channels.yml (pdf, html5, internal-pdf, ...), export DITA XML with native
+# keyref, conref, and profiling attributes, then build it with DITA-OT using the channel's
+# DITAVAL filter. Runs on PRs (so invalid DITA is caught before merge), on main, and by hand.
+# The web channel is the MkDocs site (deploy.yml); the rag channel feeds docflow-verify.yml.
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "docflow/**"
+      - "plans/**"
+      - "mkdocs.yml"
+      - ".github/workflows/docflow-channels.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "docflow/**"
+      - "plans/**"
+      - "mkdocs.yml"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "One channel to build (empty builds every DITA channel)"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  DITA_OT_VERSION: "4.3.4"
+
+jobs:
+  list:
+    if: vars.DOCFLOW_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    outputs:
+      channels: ${{ steps.list.outputs.channels }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+      - id: list
+        env:
+          ONLY: ${{ inputs.channel }}
+        run: |
+          python - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          sys.path.insert(0, ".")
+          from pathlib import Path
+          from docflow import reuse
+          lib = reuse.library(Path("."))
+          names = [n for n, c in lib.channels.items() if c.get("format")]
+          only = os.environ.get("ONLY", "").strip()
+          if only:
+              names = [n for n in names if n == only]
+          print("channels=" + json.dumps(names))
+          EOF
+
+  build:
+    needs: list
+    if: needs.list.outputs.channels != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.list.outputs.channels) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache DITA-OT
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dita-ot
+          key: dita-ot-${{ env.DITA_OT_VERSION }}
+      - name: Install DITA-OT
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o /tmp/dita-ot.zip \
+            "https://github.com/dita-ot/dita-ot/releases/download/${DITA_OT_VERSION}/dita-ot-${DITA_OT_VERSION}.zip"
+          mkdir -p ~/dita-ot && unzip -q /tmp/dita-ot.zip -d ~/dita-ot
+      - run: pip install -r docflow/requirements.txt
+      - name: Export and build ${{ matrix.channel }}
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          export DITA_HOME="$HOME/dita-ot/dita-ot-${DITA_OT_VERSION}"
+          python -m docflow export --channel "$CHANNEL" --build
+          # Also build each plan's map (one deliverable per documentation item), if any.
+          for map in build/channels/"$CHANNEL"/*.ditamap; do
+            name=$(basename "$map")
+            case "$name" in site.ditamap|keys.ditamap) continue ;; esac
+            python -m docflow export --channel "$CHANNEL" --build --map "$name" \
+              --dest "build/output/$CHANNEL/${name%.ditamap}"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-${{ matrix.channel }}
+          path: |
+            build/output/${{ matrix.channel }}
+            build/channels/${{ matrix.channel }}
+          retention-days: 30

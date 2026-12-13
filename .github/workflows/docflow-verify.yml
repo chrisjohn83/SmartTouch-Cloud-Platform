@@ -64,8 +64,10 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DATABASE_URL: ${{ secrets.RAG_DATABASE_URL }}
         run: |
-          pip install -r requirements.txt
-          python -m ai_docs.ingest --docs-root ../docs --output build/chunks.jsonl --exclude "test-*.md"
+          pip install -r requirements.txt -r ../docflow/requirements.txt
+          # Index the rag channel: snippets, keys, and conditions resolved for Ask SmartTouch.
+          (cd .. && python -m docflow export --channel rag --out build/channels/rag)
+          python -m ai_docs.ingest --docs-root ../build/channels/rag/docs --output build/chunks.jsonl --exclude "test-*.md"
           python -m ai_docs.index_openai --input build/chunks.jsonl --output build/embedded-chunks.jsonl
           python -m ai_docs.import_postgres --input build/embedded-chunks.jsonl
       - name: Retrieval eval on the new index (existing ai-docs evaluator)

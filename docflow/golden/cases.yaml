@@ -447,3 +447,19 @@
 
     Activate the environment.
   expect_absent: [E-DITA]
+
+# ---------------------------------------------------------------- content reuse
+
+- name: hard-coded port and token that exist as keys
+  profile: user-guide
+  count_info: [E-REUSE]
+  new: |
+    Set the token to `demo-token` and start the API on port 8090.
+  expect: [E-REUSE]
+
+- name: values written as keys are not flagged
+  profile: user-guide
+  count_info: [E-REUSE]
+  new: |
+    Set the token to `{{ api.v2.sandbox_token }}` and start the API on port {{ api.v2.port }}.
+  expect_absent: [E-REUSE]

@@ -8,3 +8,7 @@ node_modules/
 node_modules
 node_modules
 node_modules
+
+# docflow channel exports and DITA-OT output
+build/channels/
+build/output/

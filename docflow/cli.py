@@ -9,7 +9,9 @@ from pathlib import Path
 
 from . import brief as briefs
 from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
+from . import channels as channel_out
 from . import dita as dita_rules
+from . import reuse
 from . import plan as plans
 from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
 from .jira import Jira, JiraError
@@ -341,6 +343,69 @@ def cmd_dita(args) -> int:
     return 0  # advisory
 
 
+def cmd_reuse_check(args) -> int:
+    """Blocking: unknown keys, missing snippets or sections, bad conditions, bad channels."""
+    root = _root(args)
+    if args.files:
+        pages = args.files
+    elif args.changed_from:
+        changed = changed_files(args.changed_from, root)
+        if any(f.startswith(reuse.REUSE_DIR + "/") for f in changed):
+            pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]  # library changed: check all
+        else:
+            pages = [f for f in changed if f.startswith("docs/") and f.endswith(".md")]
+    else:
+        pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]
+    findings = [Finding("error", p.message, p.where, rule="REUSE") for p in reuse.check_library(root)]
+    for page in pages:
+        if (root / page).is_file() and not page.startswith(reuse.REUSE_DIR + "/"):
+            findings += [Finding("error", p.message, p.where, rule="REUSE")
+                         for p in reuse.check_text((root / page).read_text(encoding="utf-8"), root, page)]
+    _emit(f"Content reuse ({len(pages)} page(s))", findings, args.out)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_channels(args) -> int:
+    lib = reuse.library(_root(args))
+    print("| Channel | Output | Excludes | Key overrides | Description |\n|---|---|---|---|---|")
+    for name, cfg in lib.channels.items():
+        excl = "; ".join(f"{a}={','.join(v)}" for a, v in (cfg.get("exclude") or {}).items()) or "nothing"
+        keys = ", ".join(reuse._flatten(cfg.get("keys") or {})) or "none"
+        out = {"pdf": "PDF (DITA-OT)", "html5": "HTML5 (DITA-OT)"}.get(cfg.get("format"), "Markdown" if name != "web" else "MkDocs site")
+        print(f"| {name} | {out} | {excl} | {keys} | {cfg.get('description', '')} |")
+    return 0
+
+
+def cmd_export(args) -> int:
+    root = _root(args)
+    try:
+        result = channel_out.export(root, args.channel, Path(args.out) if args.out else None)
+    except reuse.ReuseError as error:
+        print(f"export failed: {error}", file=sys.stderr)
+        return 1
+    rel = result.out.relative_to(root) if result.out.is_relative_to(root) else result.out
+    lines = [f"### Channel `{args.channel}` exported", "", f"- {result.pages} page(s) to `{rel}`"]
+    if result.format:
+        lines += [f"- Maps: {', '.join(f'`{m}`' for m in result.maps)}", f"- Filter: `{result.ditaval}`"]
+        notes: dict[str, set[str]] = {}
+        for note in result.report:
+            page, _, message = note.partition(": ")
+            notes.setdefault(message.split(";")[0].split(":")[0], set()).add(page)
+        lines += [f"- {len(pages)} page(s): {kind}" for kind, pages in sorted(notes.items())]
+    if args.build and result.format:
+        code, output = channel_out.build(result, args.map, Path(args.dest) if args.dest else None)
+        problems = [l for l in output.splitlines() if "Error" in l or "[DOT" in l and ("E]" in l or "F]" in l)]
+        lines += ["", f"DITA-OT {result.format} build {'succeeded' if code == 0 else 'FAILED'}"] + [f"    {p}" for p in problems[:20]]
+        markdown = "\n".join(lines) + "\n"
+        print(markdown)
+        write_step_summary(markdown)
+        return code
+    markdown = "\n".join(lines) + "\n"
+    print(markdown)
+    write_step_summary(markdown)
+    return 0
+
+
 def cmd_eval_suite(args) -> int:
     report, ok = golden.run_suite()
     print(report)
@@ -484,6 +549,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
     p.add_argument("--limit", type=int, default=40, help="rows and findings to show")
     p.set_defaults(func=cmd_dita)
+
+    reuse_p = sub.add_parser("reuse", help="content reuse: keys, snippets, conditions").add_subparsers(dest="reuse_cmd", required=True)
+    p = reuse_p.add_parser("check", help="blocking check of keys, snippets, conditions, and channels")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.set_defaults(func=cmd_reuse_check)
+
+    p = sub.add_parser("channels", help="list output channels from docs/_reuse/channels.yml")
+    p.set_defaults(func=cmd_channels)
+
+    p = sub.add_parser("export", help="export one channel: resolved Markdown (web, rag) or DITA XML (pdf, html5, custom)")
+    p.add_argument("--channel", required=True); p.add_argument("--out")
+    p.add_argument("--build", action="store_true", help="also run DITA-OT (needs DITA_HOME or `dita` on PATH)")
+    p.add_argument("--map", default="site.ditamap", help="map to build (site.ditamap or <KEY>.ditamap)")
+    p.add_argument("--dest", help="DITA-OT output folder (default build/output/<channel>)")
+    p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("eval-suite", help="run the golden cases that test the evals and guardrails")
     p.set_defaults(func=cmd_eval_suite)

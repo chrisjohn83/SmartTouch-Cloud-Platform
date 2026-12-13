@@ -10,6 +10,7 @@ eval is accurate enough, promote it into guardrails.yaml, where it can block.
   E-COVERAGE   every `must_cover` acceptance criterion appears on the pages
   E-CONTRACT   API examples match the OpenAPI contract (API profiles)
   E-DITA       DITA-aligned Markdown: short description, element order, one-action steps
+  E-REUSE      hard-coded values that are keys, and copies of snippet text
   E-OUTLINE    pages follow the approved IA plan: title, H2 outline in order, links, metadata
   E-JUDGE      optional LLM rubric score (accuracy, completeness, task focus, clarity, safety)
 """
@@ -21,7 +22,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import dita, guardrails, profiles
+from . import dita, guardrails, profiles, reuse
 from .commands import extract as extract_commands
 from .common import PACKAGE_DIR, Finding, read_front_matter
 from .examples import check_page as check_api_examples
@@ -294,6 +295,18 @@ def eval_dita(brief: dict, pages: dict[str, str], plan: dict | None = None) -> E
     return EvalResult("E-DITA", sum(scores) / len(scores) if scores else None, findings)
 
 
+def eval_reuse(root: Path, pages: dict[str, str], previous: dict[str, str | None]) -> EvalResult:
+    findings, total, flagged = [], 0, 0
+    for path, text in pages.items():
+        changed = guardrails.changed_line_numbers(previous.get(path), text)
+        total += len(changed)
+        for line, advice in reuse.suggestions(text, root, changed):
+            flagged += 1
+            findings.append(Finding("info", advice, f"{path}:{line}", rule="E-REUSE"))
+    score = None if total == 0 else max(0.0, 1 - flagged / max(total, 1) * 5)
+    return EvalResult("E-REUSE", score, findings, note="" if total else "no changed lines")
+
+
 def eval_judge(brief: dict, pages: dict[str, str], support: str, completion: str | None = None, model: str | None = None) -> EvalResult:
     """LLM rubric. The prompt passes the input guardrails; the reply must be valid JSON."""
     from .draft import DEFAULT_MODEL, _parse, call_model  # lazy: avoids a cycle and the SDK when unused
@@ -343,6 +356,7 @@ def run(brief: dict, root: Path, base_ref: str | None = None, *, judge: bool = F
         eval_contract(brief, root, pages),
         eval_outline(_approved_plan(brief, root), pages),
         eval_dita(brief, pages, _approved_plan(brief, root)),
+        eval_reuse(root, pages, previous),
     ]
     if judge:
         results.append(eval_judge(brief, pages, support, completion=judge_completion))

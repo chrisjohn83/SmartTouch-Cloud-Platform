@@ -38,6 +38,7 @@ jobs:
               - "redocly.yaml"
             docs:
               - "docs/**"
+              - "docs/_reuse/**"
               - "briefs/**"
               - "mkdocs.yml"
             docflow:
@@ -88,6 +89,8 @@ jobs:
           npm ci --include=dev
       - name: Validate changed briefs
         run: python -m docflow brief validate --changed-from "$BASE"
+      - name: Content reuse (keys, snippets, conditions, channels)
+        run: python -m docflow reuse check --changed-from "$BASE"
       - name: Guardrails on lines added by this PR
         # Blocking rules (pr: block in docflow/guardrails.yaml) fail the gate; warnings are reported.
         run: python -m docflow guard --changed-from "$BASE"

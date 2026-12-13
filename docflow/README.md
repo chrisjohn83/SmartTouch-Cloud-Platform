@@ -40,6 +40,8 @@ python -m docflow plan validate DOCS-12      # checks; add --require-approved be
 python -m docflow plan map DOCS-12           # write maps/DOCS-12.ditamap from the plan
 python -m docflow plan start DOCS-12         # after approval: sync brief, scaffold pages, DITA map, nav entries
 python -m docflow dita --changed-from origin/main   # DITA-aligned Markdown scores for changed pages
+python -m docflow reuse check                # keys, snippets, conditions (blocking in docs-gate)
+python -m docflow export --channel pdf --build      # one source, many channels (see below)
 python -m docflow draft DOCS-12 --dry-run     # print the exact prompt; drop --dry-run to draft
 python -m docflow eval --brief DOCS-12        # scored evals; add --judge for the LLM rubric
 python -m docflow guard --changed-from origin/main   # guardrails on lines you added
@@ -158,6 +160,53 @@ description, steps written as headings, and tool-specific sections ("PowerShell"
 Playground") where DITA expects content tabs or separate tasks. E-DITA is advisory,
 like every eval. Promote it to a guardrail once your writers agree with its findings.
 
+## Content reuse and multi-channel output
+
+One Markdown source builds every channel. Reuse is written once in `docs/_reuse/`, and
+each channel resolves it in the way that suits its output.
+
+| Reuse | DITA equivalent | Write in a page | Defined in |
+|---|---|---|---|
+| **Keys** | `keydef` / `keyref` | `{{ api.v2.port }}`. Only dotted names defined in `keys.yml` are keys, so `{{env}}` and `${{ secrets.X }}` stay as written | `docs/_reuse/keys.yml` |
+| **Snippets** | `conref` | `--8<-- "prereq-local-api.md"` or one section: `--8<-- "prereq-local-api.md:token"` | `docs/_reuse/snippets/*.md`, with sections marked `--8<-- [start:name]` … `--8<-- [end:name]`. Links inside snippets start at the docs root (`/developers/...md`) and are rewritten for each page that includes them |
+| **Conditional text** | profiling attributes + DITAVAL | `<!-- if platform=windows audience=admin -->` … `<!-- endif -->` (nesting allowed, no `else`) | Attributes `platform`, `audience`, `product`, `environment` in `docs/_reuse/channels.yml` |
+| **Channels** | deliverables + `.ditaval` | `python -m docflow export --channel <name>` | `docs/_reuse/channels.yml`: what each channel excludes, its output format, and key overrides |
+
+Filtering follows DITAVAL rules everywhere. Content is excluded from a channel when, for
+any one attribute, every value it lists is excluded. Unconditional content is always
+included.
+
+| Channel | Output | How reuse is resolved |
+|---|---|---|
+| `web` | The MkDocs site (GitHub Pages) | `docflow/mkdocs_hook.py`, registered under `hooks:` in `mkdocs.yml`, expands snippets, applies conditions, and replaces keys at build time. An unknown key or missing snippet fails `mkdocs build --strict`. `DOCFLOW_CHANNEL` selects another channel |
+| `rag` | Resolved Markdown for Ask SmartTouch | `docflow export --channel rag`. `docflow-verify.yml` indexes this tree, so the assistant never sees another audience's conditional content or unresolved keys |
+| `pdf`, `html5`, `internal-pdf`, and any channel you add with `format: pdf` or `html5` | DITA-OT output | `docflow export --channel <name>` writes **real DITA 1.3 XML**. Each page becomes a `task`, `concept`, `reference`, or `troubleshooting` topic. Keys become `<ph keyref>` plus `keys.ditamap`; snippets become `<div conref>` into `reuse/library.dita`; conditions become `platform`/`audience`/`product`/`otherprops` (environment) attributes; and the channel gets a `.ditaval` file. DITA-OT then does the reuse itself: `site.ditamap` comes from the `mkdocs.yml` nav, and a map is built for each plan in `plans/` |
+
+The export fits pages to DITA's strict task model (`prereq`, `context`, `steps`/`step`/`cmd`/`info`,
+`result`, `tasktroubleshooting`, `example`, `postreq`). Steps written as headings are
+converted to real steps. Pages that don't fit are exported as general topics, and
+embedded API explorers become links to the web page. Every such case is listed in the
+export summary, so the E-DITA findings tell you what to fix in the source.
+
+```bash
+python -m docflow reuse check                 # blocking in docs-gate: keys, snippets, conditions, channels
+python -m docflow channels                    # list channels
+python -m docflow export --channel rag        # resolved Markdown in build/channels/rag/
+python -m docflow export --channel pdf --build             # DITA XML + DITA-OT PDF (needs DITA_HOME)
+python -m docflow export --channel html5 --build --map DOCS-12.ditamap   # one documentation item
+```
+
+**CI.** `docflow-channels.yml` exports every DITA channel on PRs, on `main`, and on
+demand. It installs Java 17 and DITA-OT 4.3.4 (cached), builds each channel with its
+DITAVAL in strict mode, and uploads the PDF and HTML5 output as workflow artifacts. A PR
+that produces invalid DITA fails this workflow before merge. `docs-gate` runs
+`docflow reuse check`. When the library itself changes, every page is checked.
+
+**Evals and drafting.** **E-REUSE** (advisory) flags hard-coded values that already exist as
+keys, such as `8090`, `demo-token`, or `http://127.0.0.1:8090`, and copied snippet text.
+Prompt `draft_v5` gives the drafter the key list, the snippets and their sections, and
+the condition attributes, so drafts use keys, snippets, and conditions instead of copying.
+
 ## Evals
 
 Evals **measure** quality and are **advisory**. They give each linked brief a score per
@@ -172,6 +221,7 @@ eval and post the findings as one PR comment that updates in place. They never f
 | **E-COVERAGE** | The brief's acceptance criteria are met | Each `must_cover` item's key words appear on the pages |
 | **E-CONTRACT** | API examples match the spec | Method, path, and body fields against OpenAPI (API profiles) |
 | **E-DITA** | Each page is a well-formed DITA topic in Markdown | Short description, DITA element order for the topic type, one ordered list of one-action steps, no procedures in concept or reference topics |
+| **E-REUSE** | Single-sourcing | Changed lines that hard-code a key's value or copy a snippet's text |
 | **E-OUTLINE** | The draft follows the approved IA plan | Approved H1, every outline H2 in order, approved links, and retrieval questions in front matter |
 | **E-JUDGE** *(optional)* | Rubric: accuracy, completeness, task focus, clarity, safety (1–5) | LLM judge with the versioned prompt `prompts/judge_v1.md`; only sees approved evidence; its input passes the guardrails. Turn on with the repository variable `DOCFLOW_JUDGE=true` |
 | RAG retrieval *(after publish)* | The index still retrieves the right pages | Your existing `ai_docs.evaluate_retrieval` runs on the rebuilt index in `docflow-verify.yml` |
@@ -318,7 +368,7 @@ Until the rules exist, start the same steps by hand from the **Actions** tab wit
   review checklist).
 - New guardrail: add a rule to `guardrails.yaml`, then add at least one `expect` case and one
   `expect_absent` case to `golden/cases.yaml`.
-- New prompt: add `prompts/draft_v5.md`, bump `PROMPT_VERSION` in `draft.py`, and compare
+- New prompt: add `prompts/draft_v6.md`, bump `PROMPT_VERSION` in `draft.py`, and compare
   eval scores for drafts from both versions on the same briefs before switching.
 - Other products: copy `docs-gate.yml`'s jobs into a reusable workflow
   (`on: workflow_call`) in a shared repo once the pilot is stable.
