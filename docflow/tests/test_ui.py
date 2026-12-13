@@ -154,3 +154,39 @@ def test_stories_validation_and_page_reads_are_safe(client):
     assert client.get("/api/pages", params={"path": "docs/guide/run-api.md"}).status_code == 200
     assert client.get("/api/outputs/html5/../../README.md").status_code == 404
     assert client.get("/").status_code == 200 and "docflow" in client.get("/").text
+
+
+def test_governance_model_reads_live_config(client):
+    from docflow import guardrails as guard_cfg
+    model = client.get("/api/governance").json()
+    assert [g["id"] for g in model["gates"]] == ["G1", "G2", "G3", "G4"]
+    assert {r["id"] for r in model["guardrails"]} == {r["id"] for r in guard_cfg.config()["rules"]}
+    secret = next(r for r in model["guardrails"] if r["id"] == "G-SECRET")
+    assert (secret["input"], secret["draft"], secret["pr"]) == ("redact", "block", "block")
+    assert "E-CLAIMS" in {e["id"] for e in model["evals"]}
+    assert model["workflow"]["human_gates"] == ["intake", "brief_review", "ia_review", "in_review"]
+    assert model["permissions"]["decide_evidence"] == ["sme"]
+    assert set(model["phase_controls"]) == {"intake", "stories", "coverage", "brief", "ia", "draft", "review", "channels", "verify"}
+    for controls in model["phase_controls"].values():
+        known = {r["id"] for r in model["guardrails"]} | {r["id"] for r in model["process_guardrails"]}
+        assert set(controls["guardrails"]) <= known
+        assert set(controls["evals"]) <= {e["id"] for e in model["evals"]}
+    golden = client.post("/api/governance/golden").json()
+    assert golden["ok"] and golden["cases"] == model["assurance"]["golden_cases"]
+
+
+def test_request_governance_tracks_each_gate(client):
+    rid = client.post("/api/requests", json=REQUIREMENT, headers=PM).json()["id"]
+    status = client.get(f"/api/requests/{rid}/governance").json()
+    assert status["gates"][0]["record"]["who"] == "priya" and status["briefs"] == []
+    story = client.post(f"/api/requests/{rid}/stories/generate", headers=PM).json()["stories"][0]
+    key = client.post(f"/api/requests/{rid}/stories/{story['id']}/brief", headers=WRITER).json()["key"]
+    b = client.get(f"/api/requests/{rid}/governance").json()["briefs"][0]
+    assert b["key"] == key and b["brief"]["status"] == "open" and b["plan"]["status"] == "not started"
+    ev = [{"id": e["id"], "status": "approved"} for e in client.get(f"/api/briefs/{key}").json()["brief"]["evidence"]]
+    client.put(f"/api/briefs/{key}", json={"evidence": ev}, headers=SME)
+    client.put(f"/api/briefs/{key}", json={"status": "ready"}, headers=SME)
+    client.post(f"/api/briefs/{key}/plan", json={}, headers=WRITER)
+    b = client.get(f"/api/requests/{rid}/governance").json()["briefs"][0]
+    assert b["brief"]["status"] == "passed" and b["brief"]["record"]["who"] == "sam"
+    assert b["plan"]["status"] == "open" and b["plan"]["signatures"]["sme"] == ""

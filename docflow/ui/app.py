@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import brief as briefs
 from .. import channels as channel_out
-from .. import coverage, dita, draft, evals, evidence, factcheck, guardrails, maintain, profiles, reuse, stories, verify
+from .. import coverage, dita, draft, evals, evidence, factcheck, governance, guardrails, maintain, profiles, reuse, stories, verify
 from .. import plan as plans
 from .. import requests_store as store
 from ..common import Finding, docs_relative, has_errors
@@ -635,6 +635,31 @@ def verify_brief(key: str, body: dict = Body(default={}), x_docflow_role: str = 
     ok = not has_errors(findings)
     touch_request(key, who, role, f"verified {key}: {'passed' if ok else 'failed'}", "verify" if ok else None)
     return {"ok": ok, "urls": urls, "rag": rag_result, "findings": findings_json(findings)}
+
+
+# --- governance ---------------------------------------------------------------------
+
+@app.get("/api/governance")
+def governance_model() -> dict:
+    return governance.model(PERMISSIONS, store.ROLES)
+
+
+@app.post("/api/governance/golden")
+def governance_golden() -> dict:
+    return governance.run_golden()
+
+
+@app.get("/api/requests/{request_id}/governance")
+def request_governance(request_id: str) -> dict:
+    item = load_request(request_id)
+    briefs_by_key, plans_by_key = {}, {}
+    for key in item.get("briefs") or []:
+        path = ROOT / "briefs" / f"{key}.yaml"
+        if path.is_file():
+            briefs_by_key[key] = yaml.safe_load(path.read_text(encoding="utf-8"))
+            plan_path = ROOT / "plans" / f"{key}.yaml"
+            plans_by_key[key] = yaml.safe_load(plan_path.read_text(encoding="utf-8")) if plan_path.is_file() else None
+    return governance.request_status(item, briefs_by_key, plans_by_key)
 
 
 @app.get("/api/git")

@@ -84,6 +84,20 @@ The role is a working convention, not a sign-in: the interface binds to `127.0.0
 The left pane lists all nine phases for the open request: done phases show a check, the phase the request has reached is marked **Now**, and you can open any phase at any time. Locked actions say which role can use them. Set
 `DOCFLOW_ROOT` to serve a different checkout.
 
+**Governance.** The **Governance** tab in the left pane shows the framework's governance model. Each phase also has a
+"Governance in this phase" box that names the gate, guardrails, and evals that apply there. The model has four layers, all read
+from the live configuration, so the page shows what actually runs:
+
+| Layer | What it is | Source |
+|---|---|---|
+| Human gates | G1 requirement accepted (PM or writer), G2 brief approved (SME), G3 structure approved (content lead, writer, and SME), G4 content approved (writer and SME) | `states.yaml`, plan sign-offs, CODEOWNERS |
+| Guardrails | Hard limits that block: content rules with a severity at the input, draft, and pull-request stages, and process guardrails enforced in code and workflows | `guardrails.yaml`, `governance.py` |
+| Evals | Advisory quality scores on every PR, plus retrieval and citation checks after publishing | `evals.py` |
+| Assurance | The golden suite (run it from the page) and reviewer calibration, which decide when an eval may become a blocking guardrail | `golden/cases.yaml`, `calibration.csv` |
+
+With a request open, the Human gates view shows whether the request has passed each gate, who passed it, and when, including
+evidence counts, open conflicts, the three plan signatures, and the review checklist. The Roles view shows what each role can do.
+
 ## Profiles: one workflow for every kind of guide
 
 | Profile | Diátaxis | Required sections (from `profiles.yaml`) | Extra checks |
