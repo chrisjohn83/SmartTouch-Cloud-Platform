@@ -16,6 +16,7 @@ profile_types:
   api-how-to: task
   user-guide: task
   installation: task
+  configuration: task
   deployment: task
   tutorial: task
   troubleshooting: troubleshooting
@@ -23,6 +24,7 @@ profile_types:
   api-reference: reference
 role_types:
   overview: concept
+  reference: reference
   explanation: concept
   troubleshooting: troubleshooting
 

@@ -8,7 +8,7 @@ const PHASES = [
   { id: "brief",    title: "Brief & fact check", owner: "Writer · SME", guide: "The writer turns a story into a brief, and docflow gathers evidence from the API contract, repository files, and RAG. The SME approves or rejects each item, resolves conflicts, and confirms every acceptance criterion is backed by approved evidence." },
   { id: "ia",       title: "Strategy & IA",     owner: "Writer · SME", guide: "docflow proposes the content strategy and information architecture: page set, DITA topic types, short descriptions, outlines, navigation, and links. Correct it here. The writer, acting as content lead, and the SME sign it off before drafting." },
   { id: "draft",    title: "Draft",             owner: "Writer",       guide: "Start drafting from the approved structure: docflow syncs the brief, writes skeleton pages, and generates the DITA map. Then draft by hand from the skeletons, or let the AI drafter write to the approved structure inside the guardrails." },
-  { id: "review",   title: "Review",            owner: "Writer · SME", guide: "Scored evals (structure, procedure, claims, coverage, DITA, reuse, outline) and the guardrails that docs-gate enforces. Fix what blocks, and weigh what advises." },
+  { id: "review",   title: "Review",            owner: "Writer · SME", guide: "Scored evals (structure, procedure, claims, coverage, DITA, reuse, style guide, outline) and the guardrails that docs-gate enforces. Fix what blocks, and weigh what advises." },
   { id: "channels", title: "Channels",          owner: "Writer",       guide: "One source, many outputs: the web site, the RAG index, and DITA-OT PDF and HTML5. Keys, snippets, and conditional text resolve differently for each channel." },
   { id: "verify",   title: "Verify",            owner: "Writer",       guide: "After publishing: is the page live, and does Ask SmartTouch answer the story's question by citing it?" },
 ];
@@ -166,7 +166,7 @@ function renderPhaseNav() {
   fw.append(h("button", { class: "phase-tab", "aria-current": String(state.view === "governance"),
     title: "Human gates, guardrails, evals, and how they are kept honest", onclick: () => { state.view = "governance"; render(); } },
     h("span", { class: "num gov" }, "⛨"),
-    h("span", { class: "label" }, h("span", { class: "t" }, "Governance"), h("span", { class: "o" }, "Gates · Guardrails · Evals"))));
+    h("span", { class: "label" }, h("span", { class: "t" }, "Governance"), h("span", { class: "o" }, "Gates · Guardrails · Evals · Style · CI"))));
 }
 function render() {
   renderPhaseNav();
@@ -545,7 +545,7 @@ async function reviewPhase() {
   out.append(h("div", { class: "panel" }, h("h2", {}, "Guardrails (docs-gate blocks on errors)"), findingsList(res.guardrails, "No guardrail findings on changed lines."),
     res.reuse.length ? findingsList(res.reuse.map((r) => ({ level: "error", rule: "REUSE", message: r.message, where: r.where }))) : null));
   out.append(h("div", { class: "panel" }, h("h2", {}, "Eval findings (advisory)"),
-    res.evals.filter((e) => e.findings.length).map((e) => h("details", {}, h("summary", {}, `${e.id} · ${e.findings.length}`), findingsList(e.findings.map((f) => ({ ...f, rule: "" }))))),
+    res.evals.filter((e) => e.findings.length).map((e) => h("details", {}, h("summary", {}, `${e.id} · ${e.findings.length}`), findingsList(e.findings.map((f) => ({ ...f, rule: f.rule && f.rule !== e.id ? f.rule : "" }))))),
     h("div", { class: "row", style: "margin-top:10px" },
       h("button", { class: "secondary", onclick: () => render() }, "Re-run after editing"),
       ["writer", "sme"].includes(state.role) ? h("button", { class: "primary", disabled: res.blocking, title: res.blocking ? "Fix the blocking guardrails first" : "",
@@ -629,6 +629,14 @@ function phaseGovernance(phaseId) {
         stageRules.map((g) => h("span", { class: "chip " + (SEVERITY_CLASS[g[c.stage]] || ""), title: `${g.description} · ${c.stage}: ${g[c.stage]}` }, g.id)),
         named.map((id) => h("span", { class: "chip bad", title: (ruleById(id) || {}).rule || "" }, id)))));
   }
+  const profile = state.current && state.current.requirement && state.current.requirement.output_type;
+  if (profile && ["brief", "ia", "draft", "review"].includes(phaseId)) {
+    const guide = Object.values(state.gov.style.guides).find((x) => x.profiles.includes(profile));
+    if (guide) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "Style guide"),
+      h("div", {}, h("a", { href: guide.url, target: "_blank", rel: "noopener" }, guide.name), h("div", { class: "muted small" }, `for ${profile} · ${guide.rules.length} rules (E-STYLE) and Vale ${guide.vale_package}`))));
+  }
+  if (phaseId === "review" && state.gov.ci.checks.length) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "CI"),
+    h("div", {}, `${state.gov.ci.counts.required || 0} required checks in docs-gate`, h("div", { class: "muted small" }, `${state.gov.ci.checks.length} validations across ${state.gov.ci.workflows} workflows`))));
   if (c.evals.length) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "Evals"),
     h("div", { class: "row", style: "gap:4px" }, c.evals.map((id) => h("span", { class: "chip accent", title: (state.gov.evals.find((e) => e.id === id) || {}).measures }, id)))));
   return h("aside", { class: "panel gov-box" },
@@ -642,7 +650,7 @@ function phaseGovernance(phaseId) {
 function governancePage() {
   const g = state.gov;
   if (!g) return h("div", { class: "panel" }, "The governance model could not be loaded.");
-  const tabs = [["overview", "Overview"], ["gates", "Human gates"], ["guardrails", "Guardrails"], ["evals", "Evals"], ["assurance", "Assurance"], ["roles", "Roles"]];
+  const tabs = [["overview", "Overview"], ["gates", "Human gates"], ["guardrails", "Guardrails"], ["evals", "Evals"], ["style", "Style guides"], ["ci", "CI checks"], ["assurance", "Assurance"], ["roles", "Roles"]];
   const body = h("div", {});
   const page = h("div", {},
     h("div", { class: "panel-head" }, h("div", {},
@@ -650,11 +658,11 @@ function governancePage() {
       h("h1", {}, "Governance model")),
       state.current ? h("span", { class: "chip accent" }, "Showing status for " + state.current.id) : null),
     h("div", { class: "guide" }, h("b", {}, "Governance: "),
-      "people decide at four gates, guardrails enforce hard limits that block, evals measure quality and advise, and the golden suite and reviewer calibration decide when an eval has earned the right to block. Everything here is read from the live configuration (states.yaml, guardrails.yaml, evals, golden cases)."),
+      "people decide at four gates, guardrails enforce hard limits that block, evals and the style guides measure quality and advise, CI runs every check on every pull request, and the golden suite and reviewer calibration decide when a check has earned the right to block. Everything here is read from the live configuration (states.yaml, guardrails.yaml, styleguides.yaml, .github/workflows, golden cases)."),
     h("nav", { class: "tabs", role: "tablist" }, tabs.map(([id, name]) =>
       h("button", { role: "tab", "aria-selected": String(state.govTab === id), onclick: () => { state.govTab = id; render(); } }, name))),
     body);
-  const renderers = { overview: govOverview, gates: govGates, guardrails: govGuardrails, evals: govEvals, assurance: govAssurance, roles: govRoles };
+  const renderers = { overview: govOverview, gates: govGates, guardrails: govGuardrails, evals: govEvals, style: govStyle, ci: govCI, assurance: govAssurance, roles: govRoles };
   Promise.resolve(renderers[state.govTab]()).then((n) => n && body.append(n)).catch((e) => body.append(h("div", { class: "panel" }, e.message)));
   return page;
 }
@@ -662,16 +670,20 @@ function governancePage() {
 function govOverview() {
   const g = state.gov;
   const blocking = g.guardrails.filter((r) => r.pr === "block").length;
+  const ci = g.ci.counts || {};
   const layers = [
-    { n: "1", t: "Human gates", v: g.gates.length, d: "decisions only people make", s: "gates", c: "gate" },
-    { n: "2", t: "Guardrails", v: g.guardrails.length + g.process_guardrails.length, d: `hard limits · ${blocking} block a PR`, s: "guardrails", c: "guard" },
-    { n: "3", t: "Evals", v: g.evals.length, d: "advisory quality scores", s: "evals", c: "eval" },
-    { n: "4", t: "Assurance", v: g.assurance.golden_cases, d: "golden cases keep checks honest", s: "assurance", c: "assure" },
+    { t: "Human gates", v: g.gates.length, d: "decisions only people make", s: "gates", c: "gate" },
+    { t: "Guardrails", v: g.guardrails.length + g.process_guardrails.length, d: `hard limits · ${blocking} block a PR`, s: "guardrails", c: "guard" },
+    { t: "Evals", v: g.evals.length, d: "advisory quality scores", s: "evals", c: "eval" },
+    { t: "Style guides", v: Object.keys(g.style.guides).length, d: Object.values(g.style.guides).map((x) => x.name.split(" ")[0]).join(" · ") + " style", s: "style", c: "style" },
+    { t: "CI checks", v: g.ci.checks.length, d: `${ci.required || 0} required · ${g.ci.workflows} workflows`, s: "ci", c: "ci" },
+    { t: "Assurance", v: g.assurance.golden_cases, d: "golden cases keep checks honest", s: "assurance", c: "assure" },
   ];
   const phases = PHASES.map((p) => [p, g.phase_controls[p.id]]);
   return h("div", {},
-    h("div", { class: "layers" }, layers.map((l) => h("button", { class: "layer " + l.c, onclick: () => { state.govTab = l.s; render(); } },
-      h("div", { class: "muted small" }, "Layer " + l.n), h("div", { class: "lt" }, l.t), h("div", { class: "lv" }, l.v), h("div", { class: "small muted" }, l.d)))),
+    h("h2", { style: "margin:0 0 8px" }, "Governance components"),
+    h("div", { class: "layers" }, layers.map((l, i) => h("button", { class: "layer " + l.c, onclick: () => { state.govTab = l.s; render(); } },
+      h("div", { class: "muted small" }, "Component " + (i + 1)), h("div", { class: "lt" }, l.t), h("div", { class: "lv" }, l.v), h("div", { class: "small muted" }, l.d)))),
     h("div", { class: "panel" }, h("h2", {}, "Principles"),
       h("ol", { class: "principles" }, g.principles.map((p) => h("li", {}, p)))),
     h("div", { class: "panel" }, h("h2", {}, "Where each control applies"),
@@ -796,4 +808,54 @@ function govRoles() {
     h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Action"), roles.map((r) => h("th", { style: "text-align:center" }, g.roles[r])))),
       h("tbody", {}, Object.entries(g.permissions).map(([action, who]) => h("tr", {}, h("td", {}, ACTION_NAMES[action] || action),
         roles.map((r) => h("td", { style: "text-align:center" }, who.includes(r) ? h("span", { class: "chip good" }, "✓") : h("span", { class: "muted" }, "—"))))))));
+}
+
+function govStyle() {
+  const st = state.gov.style;
+  const profilesOf = (g) => g.profiles.map((p) => h("span", { class: "chip", style: "margin:1px" }, p));
+  const sorted = Object.entries(st.guides);
+  const ruleRows = (g) => g.rules.map((r) => h("tr", {},
+    h("td", { class: "mono" }, r.id),
+    h("td", {}, r.message),
+    h("td", {}, h("span", { class: "chip " + (r.level === "warning" ? "warn" : "") }, r.level === "warning" ? "scored" : "suggestion")),
+    h("td", {}, h("a", { href: r.link, target: "_blank", rel: "noopener" }, "Guide ↗"))));
+  return h("div", {},
+    h("div", { class: "panel" }, h("h2", {}, "Which guide applies"),
+      h("p", { class: "small" }, "A page follows the style guide for its content type. The brief's profile decides; pages outside a brief use their folder, and front matter ",
+        h("code", {}, "style-guide:"), " can override either. The drafting prompt carries the guide, E-STYLE scores changed lines on every PR, and Vale runs the full official package in CI."),
+      h("div", { class: "grid2" }, sorted.map(([name, g]) => h("div", { class: "card" },
+        h("div", { class: "row" }, h("b", {}, g.name), h("span", { class: "spacer" }), h("a", { href: g.url, target: "_blank", rel: "noopener", class: "small" }, "Open guide ↗")),
+        h("p", { class: "small muted", style: "margin:6px 0" }, g.voice),
+        h("div", { class: "small" }, h("b", {}, "Profiles: "), profilesOf(g)),
+        h("div", { class: "small", style: "margin-top:4px" }, h("b", {}, "Folders: "), (st.paths[name] || []).length ? st.paths[name].join(", ") : name === st.default ? "everything else (default)" : "—"),
+        h("div", { class: "small", style: "margin-top:4px" }, h("b", {}, "Vale package: "), g.vale_package))))),
+    sorted.map(([name, g]) => h("div", { class: "panel" }, h("h2", {}, `${g.name}: ${g.rules.length} rules`),
+      h("table", {}, h("thead", {}, h("tr", {}, ["Rule", "What it checks", "Effect", "Reference"].map((t) => h("th", {}, t)))), h("tbody", {}, ruleRows(g))))),
+    h("p", { class: "small muted" }, "Scored rules lower the E-STYLE score; suggestions are listed but not scored. Like every eval, E-STYLE advises and never fails docs-gate until a rule is calibrated and promoted."));
+}
+
+function govCI() {
+  const ci = state.gov.ci;
+  const EFFECT = { required: ["bad", "Required: fails docs-gate"], "fails its workflow": ["warn", "Fails its workflow"],
+    "stops automation": ["accent", "Stops the docflow automation"], advisory: ["", "Advisory"], report: ["", "Scheduled report"] };
+  const filter = state.ciFilter || "all";
+  const shown = ci.checks.filter((c) => filter === "all" || c.effect === filter);
+  const cats = {};
+  ci.checks.forEach((c) => { cats[c.category] = (cats[c.category] || 0) + 1; });
+  return h("div", {},
+    h("div", { class: "panel" }, h("h2", {}, "Every validation CI runs"),
+      h("p", { class: "small" }, `Read from .github/workflows: ${ci.checks.length} validation steps across ${ci.workflows} workflows. docs-gate is the single required check: it fails when any of its jobs (${ci.required_jobs.join(", ")}) fails, including the reusable workflows ${ci.called_by_gate.join(", ")}. Make docs-gate required in the branch ruleset to enforce it.`),
+      h("div", { class: "row", style: "gap:6px" },
+        [["all", `All (${ci.checks.length})`], ...Object.entries(EFFECT).map(([k, [, label]]) => [k, `${label} (${ci.counts[k] || 0})`])].map(([k, label]) =>
+          h("button", { class: "secondary small" + (filter === k ? " active" : ""), onclick: () => { state.ciFilter = k; render(); } }, label))),
+      h("div", { class: "row", style: "gap:4px;margin-top:10px" }, Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => h("span", { class: "chip" }, `${k} · ${v}`)))),
+    h("div", { class: "panel" },
+      h("table", {}, h("thead", {}, h("tr", {}, ["Check", "Category", "What it validates", "Workflow", "Runs on", "Effect"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, shown.map((c) => h("tr", {},
+          h("td", {}, h("b", {}, c.step), h("div", { class: "muted small" }, c.job)),
+          h("td", {}, c.category),
+          h("td", { class: "small" }, c.what),
+          h("td", { class: "small" }, c.workflow, h("div", { class: "mono muted" }, c.file)),
+          h("td", { class: "small muted" }, c.triggers.join(", ")),
+          h("td", {}, h("span", { class: "chip " + EFFECT[c.effect][0] }, EFFECT[c.effect][1]))))))));
 }

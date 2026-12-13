@@ -190,3 +190,14 @@ def test_request_governance_tracks_each_gate(client):
     b = client.get(f"/api/requests/{rid}/governance").json()["briefs"][0]
     assert b["brief"]["status"] == "passed" and b["brief"]["record"]["who"] == "sam"
     assert b["plan"]["status"] == "open" and b["plan"]["signatures"]["sme"] == ""
+
+
+def test_governance_lists_style_guides_and_ci_checks(client):
+    model = client.get("/api/governance").json()
+    guides = model["style"]["guides"]
+    assert "configuration" in guides["microsoft"]["profiles"] and "user-guide" in guides["microsoft"]["profiles"]
+    assert set(guides["google"]["profiles"]) == {"api-how-to", "api-reference"}
+    assert all(r["id"].startswith("MS-") for r in guides["microsoft"]["rules"])
+    assert "GG-CODE-IN-TEXT" in {r["id"] for r in guides["google"]["rules"]}
+    assert "E-STYLE" in {e["id"] for e in model["evals"]}
+    assert model["ci"]["workflows"] == 0  # the throwaway repo has no workflows

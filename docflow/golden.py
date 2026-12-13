@@ -44,7 +44,8 @@ def _case_rules(case: dict) -> set[str]:
     plan = {"ia": {"pages": [{"path": page, "include": True, "dita_type": case["dita_type"]}]}} if case.get("dita_type") else None
     for result in (evals.eval_structure(brief, pages), evals.eval_procedure(brief, pages),
                    evals.eval_claims(brief, Path("."), pages, previous, support), evals.eval_coverage(brief, pages),
-                   evals.eval_dita(brief, pages, plan), evals.eval_reuse(Path("."), pages, previous)):
+                   evals.eval_dita(brief, pages, plan), evals.eval_reuse(Path("."), pages, previous),
+                   evals.eval_style(brief, pages, previous)):
         found += result.findings
     hints = set(case.get("count_info") or [])  # rules whose info-level findings count for this case
     return {f.rule for f in found if f.rule and (f.level != "info" or f.rule in hints)}  # info is otherwise a hint

@@ -13,10 +13,10 @@ from pathlib import Path
 
 import yaml
 
-from . import guardrails, profiles
+from . import guardrails, profiles, style
 from .common import PACKAGE_DIR, Finding
 
-PROMPT_VERSION = "draft_v5"
+PROMPT_VERSION = "draft_v6"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # same model family the release-notes pipeline uses
 
 
@@ -102,6 +102,7 @@ def build_prompt(brief: dict, root: Path, today: str | None = None, plan: dict |
         profile=brief["profile"],
         doc_type=profiles.diataxis(brief),
         profile_guidance=profile.get("guidance", "").strip(),
+        style_guide=style.drafting_guidance(style.guide_for(brief["profile"])).replace("\n", "\n  "),
         sections=", ".join(s["name"] for s in profile.get("sections") or []) or "none required",
         must_cover="\n".join(f"  - {c}" for c in brief.get("must_cover") or []) or "  (none)",
         audience=", ".join(brief["audience"]),

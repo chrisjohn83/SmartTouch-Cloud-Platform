@@ -85,7 +85,7 @@ The left pane lists all nine phases for the open request: done phases show a che
 `DOCFLOW_ROOT` to serve a different checkout.
 
 **Governance.** The **Governance** tab in the left pane shows the framework's governance model. Each phase also has a
-"Governance in this phase" box that names the gate, guardrails, and evals that apply there. The model has four layers, all read
+"Governance in this phase" box that names the gate, guardrails, and evals that apply there. The model has six components, all read
 from the live configuration, so the page shows what actually runs:
 
 | Layer | What it is | Source |
@@ -93,10 +93,36 @@ from the live configuration, so the page shows what actually runs:
 | Human gates | G1 requirement accepted (PM or writer), G2 brief approved (SME), G3 structure approved (content lead, writer, and SME), G4 content approved (writer and SME) | `states.yaml`, plan sign-offs, CODEOWNERS |
 | Guardrails | Hard limits that block: content rules with a severity at the input, draft, and pull-request stages, and process guardrails enforced in code and workflows | `guardrails.yaml`, `governance.py` |
 | Evals | Advisory quality scores on every PR, plus retrieval and citation checks after publishing | `evals.py` |
+| Style guides | Microsoft Writing Style Guide for user, installation, configuration, deployment, and other guides; Google developer documentation style guide for API docs. Every rule links to its guide page | `styleguides.yaml`, `style.py`, `.vale.ini` |
+| CI checks | Every validation step in `.github/workflows`, with its category and effect: required (fails docs-gate), fails its workflow, stops the docflow automation, advisory, or scheduled report | `.github/workflows/*.yml` |
 | Assurance | The golden suite (run it from the page) and reviewer calibration, which decide when an eval may become a blocking guardrail | `golden/cases.yaml`, `calibration.csv` |
 
 With a request open, the Human gates view shows whether the request has passed each gate, who passed it, and when, including
 evidence counts, open conflicts, the three plan signatures, and the review checklist. The Roles view shows what each role can do.
+
+## Style guides
+
+Each kind of documentation follows a published style guide (`styleguides.yaml`):
+
+| Guide | Profiles | Folders (pages outside a brief) |
+|---|---|---|
+| [Microsoft Writing Style Guide](https://learn.microsoft.com/en-us/style-guide/welcome/) | user-guide, installation, configuration, deployment, troubleshooting, tutorial, explanation | everything else |
+| [Google developer documentation style guide](https://developers.google.com/style) | api-how-to, api-reference | `docs/api-reference/`, `docs/playground/`, `docs/openapi/` |
+
+Front matter `style-guide: microsoft` or `style-guide: google` overrides the default for one page.
+The guide is applied in three places:
+
+- **Drafting:** prompt `draft_v6` tells the drafter which guide to follow and lists its rules.
+- **E-STYLE eval:** scores added or changed lines on every PR. Each finding names the guide's
+  rule (`MS-WILL`, `GG-PLACEHOLDERS`), the preferred wording, and a link to the guide page.
+  Like every eval it advises; calibrate a rule in `calibration.csv` before promoting it.
+- **Vale in CI:** `.vale.ini` runs the official `Microsoft` package on guides and the `Google`
+  package on API folders (both vendored in `.github/styles`).
+
+```bash
+python -m docflow style                       # whole-site report, worst pages first
+python -m docflow style docs/developers/onboarding/index.md --suggestions
+```
 
 ## Profiles: one workflow for every kind of guide
 
@@ -105,6 +131,7 @@ evidence counts, open conflicts, the three plan signatures, and the review check
 | `api-how-to` | how-to | Prerequisites, Verify the result | Examples must match the OpenAPI contract |
 | `api-reference` | reference | — | Examples must match the OpenAPI contract |
 | `user-guide` | how-to | Prerequisites, Steps, Verify the result | Commands traced to evidence |
+| `configuration` | how-to | Prerequisites, Configure, Verify the configuration | Commands traced to evidence; settings in a table with defaults and allowed values |
 | `installation` | how-to | Prerequisites, Install, Verify the installation, Troubleshooting | Pinned versions (G-UNPINNED) |
 | `deployment` | how-to | Prerequisites, Steps, Verify the deployment, Roll back (section or link), Troubleshooting | Pinned versions; warnings before destructive steps |
 | `troubleshooting` | how-to | Symptom, Cause, Resolution | Commands traced to evidence |
@@ -250,7 +277,7 @@ that produces invalid DITA fails this workflow before merge. `docs-gate` runs
 
 **Evals and drafting.** **E-REUSE** (advisory) flags hard-coded values that already exist as
 keys, such as `8090`, `demo-token`, or `http://127.0.0.1:8090`, and copied snippet text.
-Prompt `draft_v5` gives the drafter the key list, the snippets and their sections, and
+Prompt `draft_v6` (v5 plus the style guide) gives the drafter the key list, the snippets and their sections, and
 the condition attributes, so drafts use keys, snippets, and conditions instead of copying.
 
 ## Evals

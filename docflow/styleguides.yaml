@@ -1,0 +1,162 @@
+# Style guides: which published style guide each kind of documentation follows, and the
+# rules docflow checks for it (eval E-STYLE).
+#
+#   Microsoft Writing Style Guide  - user, installation, configuration, and other guides
+#   Google developer documentation style guide - API documentation
+#
+# A page's guide comes from its brief's profile. Pages outside a brief use `paths` (the
+# same folders .vale.ini maps to each Vale package), and front matter `style-guide:` can
+# override either. Vale runs the complete official packages in CI; docflow's own rules
+# below are the subset that is checked on every PR, scored, golden-tested, and calibrated.
+
+guides:
+  microsoft:
+    name: Microsoft Writing Style Guide
+    url: https://learn.microsoft.com/en-us/style-guide/welcome/
+    vale_package: Microsoft
+    profiles: [user-guide, installation, configuration, deployment, troubleshooting, tutorial, explanation]
+    voice: Warm and relaxed, crisp and clear, ready to lend a hand. Short sentences, contractions, second person.
+  google:
+    name: Google developer documentation style guide
+    url: https://developers.google.com/style
+    vale_package: Google
+    profiles: [api-how-to, api-reference]
+    voice: Conversational, friendly, and respectful without being frivolous. Second person, present tense, code in code font.
+
+# Pages that are not in a brief: first matching glob wins; otherwise `default`.
+paths:
+  google: ["docs/api-reference/**", "docs/playground/**", "docs/openapi/**"]
+default: microsoft
+
+# Words that may stay capitalized in a sentence-case heading.
+proper_nouns: [SmartTouch, Windows, Linux, macOS, Ubuntu, Python, PowerShell, Docker, Kubernetes, Helm,
+  Azure, AWS, Google, Microsoft, GitHub, Git, Jira, MkDocs, Material, Node.js, Node, npm, Playwright,
+  Visual, Studio, Code, VS, Swagger, OpenAPI, Redocly, FastAPI, Uvicorn, PostgreSQL, Redis, Vale, DITA,
+  DITA-OT, IoT, REST, JSON, YAML, TLS, HTTP, HTTPS, API, APIs, SDK, CLI, UI, URL, ID, IDs, V1, V2, RAG,
+  Kafka, Grafana, Prometheus, Terraform, Ansible, Chrome, Edge, Firefox, Mac, Intel, ARM, WSL, I]
+
+# Each rule has one implementation and a guide-specific id, message, and link. A rule
+# without an entry for a guide does not run for that guide.
+# kind: words (patterns are case-insensitive word regexes), heading_case, code_in_text,
+#       placeholders, ui_bold, units, em_dash, exclamation, link_text, passive
+# level: warning counts against the score; info is a suggestion.
+rules:
+  - kind: heading_case
+    level: warning
+    microsoft: {id: MS-HEADINGS, message: "Use sentence case in headings", link: "https://learn.microsoft.com/en-us/style-guide/capitalization"}
+    google: {id: GG-HEADINGS, message: "Use sentence case in headings", link: "https://developers.google.com/style/capitalization#capitalization-in-titles-and-headings"}
+
+  - kind: words
+    level: warning
+    patterns: ["we", "we'll", "we're", "we've", "our", "ours", "us", "let's"]
+    microsoft: {id: MS-WE, message: "Address the reader as “you”; avoid first-person plural", link: "https://learn.microsoft.com/en-us/style-guide/grammar/person#avoid-first-person-plural"}
+    google: {id: GG-WE, message: "Use second person (“you”); avoid “we”, “our”, and “let's”", link: "https://developers.google.com/style/person"}
+
+  - kind: words
+    level: warning
+    patterns: ["will", "won't", "will be", "will not"]
+    microsoft: {id: MS-WILL, message: "Use present tense; avoid “will”", link: "https://learn.microsoft.com/en-us/style-guide/grammar/verbs"}
+    google: {id: GG-WILL, message: "Use present tense; avoid “will”", link: "https://developers.google.com/style/tense"}
+
+  - kind: words
+    level: warning
+    patterns: ["please"]
+    microsoft: {id: MS-PLEASE, message: "Avoid “please” in instructions (keep it for when the product is at fault)", link: "https://learn.microsoft.com/en-us/style-guide/a-z-word-list-term-collections/p/please"}
+    google: {id: GG-PLEASE, message: "Don't use “please” in instructions", link: "https://developers.google.com/style/tone"}
+
+  - kind: words
+    level: warning
+    patterns: ["e\\.g\\.", "i\\.e\\.", "etc\\.", "via", "vs\\.", "cf\\.", "n\\.b\\."]
+    replace: {"e.g.": "for example", "i.e.": "that is", "etc.": "and so on", "via": "through or by using", "vs.": "versus", "cf.": "compare", "n.b.": "note"}
+    microsoft: {id: MS-LATIN, message: "Use plain English instead of Latin abbreviations", link: "https://learn.microsoft.com/en-us/style-guide/word-choice/use-us-spelling-avoid-non-english-words"}
+    google: {id: GG-LATIN, message: "Avoid Latin abbreviations", link: "https://developers.google.com/style/abbreviations"}
+
+  - kind: words
+    level: warning
+    patterns: ["utilize", "utilizes", "utilized", "utilization", "leverage", "leverages", "in order to", "prior to",
+               "commence", "facilitate", "terminate", "subsequently", "in the event that", "at this point in time", "a number of"]
+    replace: {"utilize": "use", "utilizes": "uses", "utilized": "used", "utilization": "use", "leverage": "use",
+              "leverages": "uses", "in order to": "to", "prior to": "before", "commence": "start", "facilitate": "help",
+              "terminate": "end or stop", "subsequently": "then or later", "in the event that": "if",
+              "at this point in time": "now", "a number of": "some or several"}
+    microsoft: {id: MS-SIMPLE-WORDS, message: "Use simple words and concise sentences", link: "https://learn.microsoft.com/en-us/style-guide/word-choice/use-simple-words-concise-sentences"}
+    google: {id: GG-SIMPLE-WORDS, message: "Use plain, simple words", link: "https://developers.google.com/style/word-list"}
+
+  - kind: words
+    level: warning
+    microsoft_patterns: ["click on", "click", "clicks", "clicking", "clicked"]
+    google_patterns: ["click on", "double-click on", "right-click on"]
+    microsoft_replace: {"click on": "select", "click": "select", "clicks": "selects", "clicking": "selecting", "clicked": "selected"}
+    google_replace: {"click on": "click", "double-click on": "double-click", "right-click on": "right-click"}
+    microsoft: {id: MS-SELECT, message: "Use “select” instead of the mouse-specific “click”", link: "https://learn.microsoft.com/en-us/style-guide/a-z-word-list-term-collections/c/click"}
+    google: {id: GG-CLICK-ON, message: "Use “click”, not “click on”", link: "https://developers.google.com/style/word-list"}
+
+  - kind: words
+    level: warning
+    patterns: ["log in", "log into", "login to", "log on", "logon", "log out", "logout of", "sign into"]
+    replace: {"log in": "sign in", "log into": "sign in to", "login to": "sign in to", "log on": "sign in", "logon": "sign in",
+              "log out": "sign out", "logout of": "sign out of", "sign into": "sign in to"}
+    microsoft: {id: MS-SIGN-IN, message: "Use “sign in” and “sign out”", link: "https://learn.microsoft.com/en-us/style-guide/a-z-word-list-term-collections/s/sign-in-sign-out"}
+    google: {id: GG-SIGN-IN, message: "Use “sign in” and “sign out”", link: "https://developers.google.com/style/word-list"}
+
+  - kind: words
+    level: warning
+    patterns: ["whitelist", "whitelisted", "blacklist", "blacklisted", "master", "slave", "sanity check", "dummy value", "man-hours", "grandfathered"]
+    replace: {"whitelist": "allowlist", "whitelisted": "allowed", "blacklist": "blocklist", "blacklisted": "blocked",
+              "master": "main or primary", "slave": "replica or secondary", "sanity check": "quick check",
+              "dummy value": "placeholder value", "man-hours": "person-hours", "grandfathered": "legacy"}
+    microsoft: {id: MS-BIAS-FREE, message: "Use bias-free language", link: "https://learn.microsoft.com/en-us/style-guide/bias-free-communication"}
+    google: {id: GG-INCLUSIVE, message: "Use inclusive language", link: "https://developers.google.com/style/inclusive-documentation"}
+
+  - kind: words
+    level: warning
+    patterns: ["e-mail", "web site", "hit enter", "hit the"]
+    replace: {"e-mail": "email", "web site": "website", "hit enter": "press Enter", "hit the": "press the"}
+    microsoft: {id: MS-TERMS, message: "Use the term from the Microsoft word list", link: "https://learn.microsoft.com/en-us/style-guide/word-choice/"}
+    google: {id: GG-TERMS, message: "Use the term from the Google word list", link: "https://developers.google.com/style/word-list"}
+
+  - kind: exclamation
+    level: warning
+    microsoft: {id: MS-EXCLAMATION, message: "Avoid exclamation points in body text", link: "https://learn.microsoft.com/en-us/style-guide/punctuation/exclamation-points"}
+    google: {id: GG-EXCLAMATION, message: "Avoid exclamation points", link: "https://developers.google.com/style/exclamation-points"}
+
+  - kind: em_dash
+    level: warning
+    microsoft: {id: MS-EM-DASH, message: "Don't put spaces around an em dash", link: "https://learn.microsoft.com/en-us/style-guide/punctuation/dashes-hyphens/emes"}
+    google: {id: GG-EM-DASH, message: "Don't put spaces around an em dash", link: "https://developers.google.com/style/dashes"}
+
+  - kind: units
+    level: warning
+    microsoft: {id: MS-UNITS, message: "Put a space between a number and its unit", link: "https://learn.microsoft.com/en-us/style-guide/a-z-word-list-term-collections/term-collections/units-of-measure-terms"}
+    google: {id: GG-UNITS, message: "Put a space between a number and its unit", link: "https://developers.google.com/style/units-of-measure"}
+
+  - kind: link_text
+    level: warning
+    microsoft: {id: MS-LINK-TEXT, message: "Use descriptive link text, not “here” or “this link”", link: "https://learn.microsoft.com/en-us/style-guide/urls-web-addresses"}
+    google: {id: GG-LINK-TEXT, message: "Use descriptive link text, not “here” or “this link”", link: "https://developers.google.com/style/link-text"}
+
+  - kind: ui_bold
+    level: warning
+    microsoft: {id: MS-UI-BOLD, message: "Put UI element names in bold", link: "https://learn.microsoft.com/en-us/style-guide/procedures-instructions/formatting-text-in-instructions"}
+    google: {id: GG-UI-BOLD, message: "Put UI element names in bold", link: "https://developers.google.com/style/ui-elements"}
+
+  - kind: code_in_text
+    level: warning
+    google: {id: GG-CODE-IN-TEXT, message: "Put code-related text (methods, paths, fields) in code font", link: "https://developers.google.com/style/code-in-text"}
+
+  - kind: placeholders
+    level: warning
+    google: {id: GG-PLACEHOLDERS, message: "Write placeholders in uppercase with underscores, like DEVICE_ID", link: "https://developers.google.com/style/placeholders"}
+
+  - kind: words
+    level: info
+    patterns: ["do not", "does not", "did not", "cannot", "can not", "is not", "are not", "it is", "you are", "you will", "there is"]
+    replace: {"do not": "don't", "does not": "doesn't", "did not": "didn't", "cannot": "can't", "can not": "can't",
+              "is not": "isn't", "are not": "aren't", "it is": "it's", "you are": "you're", "you will": "you'll",
+              "there is": "there's"}
+    microsoft: {id: MS-CONTRACTIONS, message: "Use common contractions for a friendly tone", link: "https://learn.microsoft.com/en-us/style-guide/word-choice/use-contractions"}
+
+  - kind: passive
+    level: info
+    microsoft: {id: MS-PASSIVE, message: "Prefer active voice", link: "https://learn.microsoft.com/en-us/style-guide/grammar/verbs"}
+    google: {id: GG-PASSIVE, message: "Prefer active voice", link: "https://developers.google.com/style/voice"}

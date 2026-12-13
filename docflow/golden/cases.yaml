@@ -463,3 +463,81 @@
   new: |
     Set the token to `{{ api.v2.sandbox_token }}` and start the API on port {{ api.v2.port }}.
   expect_absent: [E-REUSE]
+
+# --- E-STYLE: Microsoft Writing Style Guide (guides) and Google style guide (API docs)
+
+- name: user guide that breaks the Microsoft Writing Style Guide
+  profile: user-guide
+  new: |
+    # Configure The Device Dashboard
+
+    We will show you how to set up alerts, e.g. for offline devices.
+
+    1. Please click on the Settings tab and log in again.
+    2. Utilize the filter to see 10GB of logs!
+  expect: [MS-HEADINGS, MS-WE, MS-WILL, MS-LATIN, MS-PLEASE, MS-SELECT, MS-SIGN-IN, MS-UI-BOLD, MS-SIMPLE-WORDS, MS-UNITS, MS-EXCLAMATION]
+  expect_absent: [GG-WE, GG-HEADINGS, GG-CODE-IN-TEXT]
+
+- name: user guide that follows the Microsoft Writing Style Guide
+  profile: user-guide
+  new: |
+    # Configure device alerts
+
+    You can get an alert when a device goes offline, for example after a power cut.
+
+    1. Select the **Settings** tab, and then sign in again.
+    2. Use the filter to see up to 10 GB of logs. For details, see [Alert settings](alerts.md).
+  expect_absent: [MS-HEADINGS, MS-WE, MS-WILL, MS-LATIN, MS-PLEASE, MS-SELECT, MS-SIGN-IN, MS-UI-BOLD, MS-SIMPLE-WORDS, MS-UNITS, MS-EXCLAMATION, MS-LINK-TEXT, MS-EM-DASH]
+
+- name: configuration guide follows Microsoft, not Google
+  profile: configuration
+  new: |
+    To change the port, log in to the portal — then restart the service. See [here](ports.md).
+  expect: [MS-SIGN-IN, MS-EM-DASH, MS-LINK-TEXT]
+  expect_absent: [GG-SIGN-IN, GG-EM-DASH, GG-LINK-TEXT]
+
+- name: API how-to that breaks the Google developer style guide
+  profile: api-how-to
+  new: |
+    ## Get a device
+
+    Let's call GET /v2/devices/{deviceId} and read the lastSeen field from response.json.
+
+    ```bash
+    curl -H "Authorization: Bearer <api-token>" http://localhost:8090/v2/devices/<device-id>
+    ```
+  expect: [GG-WE, GG-CODE-IN-TEXT, GG-PLACEHOLDERS]
+  expect_absent: [MS-WE, MS-HEADINGS]
+
+- name: API how-to that follows the Google developer style guide
+  profile: api-how-to
+  new: |
+    ## Get a device
+
+    To get one device, send a `GET` request to `/v2/devices/DEVICE_ID`. The response includes the `lastSeen` field.
+
+    ```bash
+    curl -H "Authorization: Bearer API_TOKEN" http://localhost:8090/v2/devices/DEVICE_ID
+    ```
+
+    Replace `DEVICE_ID` with the device's ID, as listed on the **Devices** page.
+  expect_absent: [GG-WE, GG-CODE-IN-TEXT, GG-PLACEHOLDERS, GG-HEADINGS, GG-WILL, GG-UI-BOLD]
+
+- name: style rules ignore code, links, front matter, and reuse keys
+  profile: user-guide
+  new: |
+    ---
+    title: We Will Configure It
+    ---
+    Run `we will utilize this` and open [https://example.com/log-in](https://example.com/log-in).
+    The API name is {{ product.name }}.
+  expect_absent: [MS-WE, MS-WILL, MS-SIMPLE-WORDS, MS-SIGN-IN, MS-HEADINGS]
+
+- name: only changed lines are style-checked
+  profile: user-guide
+  old: |
+    We will keep this old sentence.
+  new: |
+    We will keep this old sentence.
+    Select **Save**.
+  expect_absent: [MS-WE, MS-WILL]

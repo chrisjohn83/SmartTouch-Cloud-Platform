@@ -641,7 +641,7 @@ def verify_brief(key: str, body: dict = Body(default={}), x_docflow_role: str = 
 
 @app.get("/api/governance")
 def governance_model() -> dict:
-    return governance.model(PERMISSIONS, store.ROLES)
+    return governance.model(PERMISSIONS, store.ROLES, ROOT)
 
 
 @app.post("/api/governance/golden")

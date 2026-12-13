@@ -11,7 +11,7 @@ from . import brief as briefs
 from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
 from . import channels as channel_out
 from . import dita as dita_rules
-from . import reuse
+from . import reuse, style
 from . import plan as plans
 from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
 from .jira import Jira, JiraError
@@ -343,6 +343,32 @@ def cmd_dita(args) -> int:
     return 0  # advisory
 
 
+def cmd_style(args) -> int:
+    """Advisory: style-guide check (Microsoft for guides, Google for API docs) on whole pages."""
+    root = _root(args)
+    if args.files:
+        pages = args.files
+    elif args.changed_from:
+        pages = [f for f in changed_files(args.changed_from, root) if f.startswith("docs/") and f.endswith(".md")]
+    else:
+        pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]
+    report = style.check_files(root, pages, profile=args.profile)
+    lines = ["### Style guide check (advisory)", "", "| Page | Guide | Score | Warnings | Suggestions |", "|---|---|---|---|---|"]
+    rows = sorted(report.items(), key=lambda kv: (kv[1]["score"] if kv[1]["score"] is not None else 1))
+    for page, r in rows[: args.limit]:
+        warn = sum(1 for f in r["findings"] if f.level == "warning")
+        lines.append(f"| `{page}` | {style.guides()[r['guide']]['name']} | {'n/a' if r['score'] is None else format(r['score'], '.0%')} | {warn} | {len(r['findings']) - warn} |")
+    lines.append("")
+    for page, r in rows[: args.limit]:
+        lines += [f.line() for f in style.cap([f for f in r["findings"] if f.level == "warning" or args.suggestions])]
+    markdown = "\n".join(lines) + "\n"
+    print(markdown)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(markdown)
+    return 0  # advisory
+
+
 def cmd_reuse_check(args) -> int:
     """Blocking: unknown keys, missing snippets or sections, bad conditions, bad channels."""
     root = _root(args)
@@ -562,6 +588,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
     p.add_argument("--limit", type=int, default=40, help="rows and findings to show")
     p.set_defaults(func=cmd_dita)
+
+    p = sub.add_parser("style", help="advisory style-guide check: Microsoft for guides, Google for API docs")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.add_argument("--profile", help="force the guide for this profile instead of each page's folder")
+    p.add_argument("--suggestions", action="store_true", help="also list suggestions (contractions, passive voice)")
+    p.add_argument("--limit", type=int, default=40, help="pages to show")
+    p.set_defaults(func=cmd_style)
 
     reuse_p = sub.add_parser("reuse", help="content reuse: keys, snippets, conditions").add_subparsers(dest="reuse_cmd", required=True)
     p = reuse_p.add_parser("check", help="blocking check of keys, snippets, conditions, and channels")

@@ -1,13 +1,16 @@
 """The docflow governance model: who decides, what is enforced, what is measured, and how
 the measurements are kept honest.
 
-Four layers, all read from the live configuration so the interface always shows what
+Six components, all read from the live configuration so the interface always shows what
 actually runs:
 
   1. Human gates   - decisions only people make (states.yaml human_gates, plan sign-offs)
   2. Guardrails    - hard limits that block (guardrails.yaml, guardrails.py, workflows)
   3. Evals         - advisory quality measurements (evals.py), scored on every PR
-  4. Assurance     - the golden suite and reviewer calibration, which decide when an
+  4. Style guides  - Microsoft Writing Style Guide for guides, Google developer
+                     documentation style guide for API docs (styleguides.yaml, Vale)
+  5. CI checks     - every validation the GitHub workflows run, and whether it blocks
+  6. Assurance     - the golden suite and reviewer calibration, which decide when an
                      eval is accurate enough to become a guardrail
 
 `request_status` applies the model to one documentation request: which gates have
@@ -16,12 +19,13 @@ passed, who passed them, and what is still open.
 from __future__ import annotations
 
 import csv
+import re
 from collections import defaultdict
 from pathlib import Path
 
 import yaml
 
-from . import golden, guardrails
+from . import golden, guardrails, style
 from .common import PACKAGE_DIR
 
 PRINCIPLES = [
@@ -67,6 +71,7 @@ EVALS = [
     {"id": "E-CONTRACT", "measures": "API examples match the OpenAPI contract", "how": "Method, path, and body fields against the spec (API profiles)"},
     {"id": "E-DITA", "measures": "Each page is a well-formed DITA topic in Markdown", "how": "Short description, element order for the topic type, one-action steps"},
     {"id": "E-REUSE", "measures": "Single-sourcing", "how": "Changed lines that hard-code a key's value or copy a snippet's text"},
+    {"id": "E-STYLE", "measures": "The writing follows the style guide for its content type", "how": "Microsoft Writing Style Guide for guides, Google developer documentation style guide for API docs; on changed lines"},
     {"id": "E-OUTLINE", "measures": "The draft follows the approved IA plan", "how": "Approved title, outline headings in order, links, retrieval questions"},
     {"id": "E-JUDGE", "measures": "Rubric: accuracy, completeness, task focus, clarity, safety (1-5)", "how": "Optional LLM judge with the versioned prompt judge_v1; sees approved evidence only", "optional": True},
     {"id": "Retrieval", "measures": "The RAG index still retrieves the right pages", "how": "ai_docs.evaluate_retrieval on the rebuilt index after publishing", "after_publish": True},
@@ -84,9 +89,9 @@ PHASE_CONTROLS = {
     "ia":       {"gates": ["G3"], "guardrails": ["P-PLAN-APPROVED"], "evals": ["E-OUTLINE", "E-DITA"],
                  "note": "The approved plan is what E-OUTLINE and E-DITA score the draft against."},
     "draft":    {"gates": [], "guardrails": ["P-BRIEF-READY", "P-PLAN-APPROVED", "P-APPROVED-EVIDENCE", "P-SCOPE"], "stage": "draft", "evals": [],
-                 "note": "Every draft-stage guardrail can reject an AI draft before a file is written."},
-    "review":   {"gates": ["G4"], "guardrails": [], "stage": "pr", "evals": ["E-STRUCTURE", "E-PROCEDURE", "E-CLAIMS", "E-COVERAGE", "E-CONTRACT", "E-DITA", "E-REUSE", "E-OUTLINE", "E-JUDGE"],
-                 "note": "Blocking guardrails fail docs-gate; evals are posted as advisory scores."},
+                 "note": "Every draft-stage guardrail can reject an AI draft before a file is written. The drafting prompt carries the page's style guide."},
+    "review":   {"gates": ["G4"], "guardrails": [], "stage": "pr", "evals": ["E-STRUCTURE", "E-PROCEDURE", "E-CLAIMS", "E-COVERAGE", "E-CONTRACT", "E-DITA", "E-REUSE", "E-STYLE", "E-OUTLINE", "E-JUDGE"],
+                 "note": "Blocking guardrails fail docs-gate; evals, including the style guide, are posted as advisory scores."},
     "channels": {"gates": [], "guardrails": ["P-REUSE", "P-DITA-STRICT"], "evals": [], "note": "Each output must build cleanly from the same source."},
     "verify":   {"gates": [], "guardrails": [], "evals": ["Retrieval", "Citation"], "note": "Checks after publishing that readers and SmartTouch can find the page."},
 }
@@ -101,6 +106,111 @@ GATES = [
     {"id": "G4", "name": "Content approved", "phase": "review", "jira": "In Review → Approved", "who": "Writer and SME (CODEOWNERS)",
      "decides": "The pages are accurate and complete; docs-gate is green"},
 ]
+
+
+# --- CI checks ------------------------------------------------------------------------
+# Each validation step in .github/workflows is matched to one of these, in order. Steps that
+# match nothing (checkout, setup, install, commit, upload) are setup, not validation.
+CI_SETUP = re.compile(r"^(Install|Set ?up|Checkout|Cache|Fetch|Re-index|Refresh|Resolve|Switch|Commit|Open|Update|Record|Assemble|File in)\b", re.IGNORECASE)
+CI_VALIDATORS = [
+    (r"^Check the issue key|MANUAL.*=~", "Input validation", "The Jira key from the trigger is well formed"),
+    (r"docflow brief validate", "Human gate", "The brief is valid; drafting needs an SME-approved brief"),
+    (r"Validate plans|docflow plan validate", "Human gate", "IA plans are valid and approved by all three reviewers"),
+    (r"Refuse to overwrite|Keep reviewers", "Process guardrail", "Never overwrite a branch people may be editing"),
+    (r"docflow reuse check", "Content reuse", "Keys, snippets, conditions, and channels resolve"),
+    (r"docflow guard\b", "Guardrails", "Pull-request guardrails on added lines"),
+    (r"docflow draft\b", "Guardrails", "Draft-stage guardrails reject an unsafe AI draft"),
+    (r"docflow eval-suite", "Assurance", "Golden suite: guardrails and evals behave as labelled"),
+    (r"docflow eval\b", "Evals", "Advisory evals, including E-STYLE, posted to the PR"),
+    (r"docflow examples", "API contract", "Request examples match the OpenAPI contract"),
+    (r"docflow export|--channel", "Output channels", "Each output builds from the same source; DITA-OT in strict mode"),
+    (r"docflow verify", "Verification", "The live page and SmartTouch's citation of it"),
+    (r"evaluate_retrieval", "Verification", "Retrieval eval on the rebuilt RAG index"),
+    (r"docflow dita\b", "Report", "DITA-aligned Markdown scores for published pages"),
+    (r"docflow maintain", "Report", "Freshness and coverage report"),
+    (r"vale", "Style guide", "Vale: Microsoft Writing Style Guide for guides, Google style guide for API docs"),
+    (r"markdownlint", "Markdown lint", "Markdown formatting rules (.markdownlint.json)"),
+    (r"textlint", "Writing quality", "textlint rules (.textlintrc.json)"),
+    (r"lint:openapi|redocly", "API contract", "OpenAPI specs pass the Redocly lint rules"),
+    (r"oasdiff", "API contract", "No breaking changes against the base branch's API contract"),
+    (r"export_openapi|git diff --exit-code", "API contract", "Committed OpenAPI specs match the code"),
+    (r"mkdocs build --strict", "Build", "Strict site build: broken references and nav errors fail"),
+    (r"lychee", "Links", "Broken links in the built site"),
+    (r"playwright test", "Tests", "Browser tests of the site (Playwright)"),
+    (r"relnotes eval", "Assurance", "Release-notes accuracy gate"),
+    (r"pytest", "Tests", "Unit tests"),
+    (r"auto-assign", "Human review", "Reviewers are requested on every docs PR"),
+    (r"All applicable checks passed", "Required gate", "docs-gate: one required check that fails if any applicable job failed"),
+]
+
+
+def _triggers(workflow: dict) -> list[str]:
+    on = workflow.get(True, workflow.get("on"))
+    if isinstance(on, dict):
+        return list(on)
+    if isinstance(on, str):
+        return [on]
+    return list(on or [])
+
+
+def ci_checks(root: Path) -> dict:
+    """Every validation step in the repository's GitHub workflows, classified."""
+    folder = root / ".github" / "workflows"
+    workflows = {}
+    for path in sorted(folder.glob("*.yml")) if folder.is_dir() else []:
+        try:
+            workflows[path.name] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except yaml.YAMLError:
+            continue
+    gate = workflows.get("docs-gate.yml") or {}
+    gate_jobs = gate.get("jobs") or {}
+    required_jobs = set((gate_jobs.get("docs-gate") or {}).get("needs") or [])
+    called_by_gate = {str(j.get("uses", "")).rsplit("/", 1)[-1] for name, j in gate_jobs.items() if name in required_jobs and j.get("uses")}
+    checks = []
+    for file, wf in workflows.items():
+        triggers = _triggers(wf)
+        for job_id, job in (wf.get("jobs") or {}).items():
+            job_advisory = bool(job.get("continue-on-error"))
+            for step in job.get("steps") or []:
+                name = str(step.get("name") or "")
+                if CI_SETUP.match(name):
+                    continue
+                text = " ".join(str(step.get(k, "")) for k in ("name", "run", "uses"))
+                match = next(((cat, what) for pattern, cat, what in CI_VALIDATORS
+                              if re.search(pattern, name if pattern.startswith("^") else text, re.IGNORECASE)), None)
+                if not match:
+                    continue
+                if step.get("continue-on-error") or job_advisory:
+                    effect = "advisory"
+                elif file == "docs-gate.yml" and (job_id in required_jobs or job_id == "docs-gate"):
+                    effect = "required"
+                elif file in called_by_gate:
+                    effect = "required"
+                elif "schedule" in triggers and set(triggers) <= {"schedule", "workflow_dispatch"}:
+                    effect = "report"
+                elif not set(triggers) & {"pull_request", "push"}:
+                    effect = "stops automation"
+                else:
+                    effect = "fails its workflow"
+                checks.append({"workflow": wf.get("name") or file, "file": file, "job": job.get("name") or job_id,
+                               "step": step.get("name") or step.get("uses") or str(step.get("run", "")).split("\n")[0][:60],
+                               "category": match[0], "what": match[1], "effect": effect, "triggers": triggers})
+    order = {"required": 0, "fails its workflow": 1, "stops automation": 2, "advisory": 3, "report": 4}
+    checks.sort(key=lambda c: (order[c["effect"]], c["category"], c["workflow"]))
+    counts = defaultdict(int)
+    for c in checks:
+        counts[c["effect"]] += 1
+    return {"checks": checks, "counts": dict(counts), "workflows": len(workflows),
+            "required_jobs": sorted(required_jobs), "called_by_gate": sorted(called_by_gate)}
+
+
+def style_guides() -> dict:
+    cfg = style.config()
+    return {
+        "guides": {name: {**g, "rules": [{k: r[k] for k in ("id", "message", "link", "level", "kind")} for r in style.rules_for(name)]}
+                   for name, g in cfg["guides"].items()},
+        "paths": cfg.get("paths") or {}, "default": cfg["default"],
+    }
 
 
 def _states() -> dict:
@@ -169,7 +279,7 @@ def run_golden() -> dict:
     return {"cases": len(cases), "rules": rows, "failures": failures, "ok": not failures}
 
 
-def model(permissions: dict[str, set[str]] | None = None, roles: dict[str, str] | None = None) -> dict:
+def model(permissions: dict[str, set[str]] | None = None, roles: dict[str, str] | None = None, root: Path | None = None) -> dict:
     states = _states()
     config = guardrails.config()
     return {
@@ -183,6 +293,8 @@ def model(permissions: dict[str, set[str]] | None = None, roles: dict[str, str] 
         "limits": config.get("limits", {}),
         "allowlists": {k: len(v or []) for k, v in (config.get("allowlists") or {}).items()},
         "evals": EVALS,
+        "style": style_guides(),
+        "ci": ci_checks(root) if root else {"checks": [], "counts": {}, "workflows": 0},
         "assurance": {
             "golden_cases": len(golden_cases()),
             "promote": {"min_findings": golden.PROMOTE_MIN_FINDINGS, "min_precision": golden.PROMOTE_MIN_PRECISION},

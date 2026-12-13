@@ -12,7 +12,7 @@ import io
 import re
 
 from . import plan as plans
-from . import profiles
+from . import dita, profiles
 
 DEFINITION_OF_DONE = [
     "Page has a one-paragraph short description and follows the DITA {dita} structure",
@@ -61,12 +61,11 @@ def generate(requirement: dict) -> tuple[dict, list[dict]]:
     problem = (requirement.get("problem") or "").strip()
 
     candidates: list[dict] = []
-    # Recommended pages for installation and deployment guides.
+    # Recommended pages from the output type's content strategy template.
     for page in template["ia"].get("page_set") or []:
         if page.get("required"):
             candidates.append({"title": page["title"].replace("{product}", product), "purpose": page["purpose"],
-                               "dita": "troubleshooting" if page.get("role") == "troubleshooting"
-                               else "concept" if page.get("role") == "explanation" else "task",
+                               "dita": dita.topic_type(profile, page.get("role")),
                                "slug": page["slug"]})
     # Reader tasks: matched to a recommended page, or a story of their own.
     for task in tasks:
