@@ -330,7 +330,10 @@ def generate(brief: dict, root: Path, product: str | None = None) -> dict:
         },
         "review": {
             "decision": "pending",
-            "reviewers": {"content_lead": "", "writer": brief["owner"], "sme": brief["sme"]},
+            # Who is expected to review, and who actually signed. Signatures start empty:
+            # a name in `reviewers` means that person reviewed and approved.
+            "assigned": {"content_lead": "", "writer": brief["owner"], "sme": brief["sme"]},
+            "reviewers": {"content_lead": "", "writer": "", "sme": ""},
             "checklist": checklist,
             "changes": [],
             "notes": "",
@@ -561,9 +564,12 @@ def render_review(plan: dict, findings: list[Finding] | None = None) -> str:
         out.append("")
     if findings:
         out += ["### Checks", ""] + [f.line() for f in findings] + [""]
+    assigned = review.get("assigned") or {}
     out += ["### Human review", "",
-            f"Decision: **{review.get('decision')}**. Reviewers: "
-            + ", ".join(f"{k.replace('_', ' ')} `{v or 'unassigned'}`" for k, v in (review.get("reviewers") or {}).items()), ""]
+            f"Decision: **{review.get('decision')}**. Sign-offs: "
+            + ", ".join(f"{k.replace('_', ' ')} `{v or 'not signed'}`"
+                        + (f" (assigned: {assigned[k]})" if assigned.get(k) and not v else "")
+                        for k, v in (review.get("reviewers") or {}).items()), ""]
     out += [f"- [{'x' if c.get('done') else ' '}] ({c['area']}) {c['item']}" for c in review.get("checklist") or []]
     out += ["", "**How to review**", "",
             "1. Correct the strategy, page set, titles, outlines, order (`sequence`), `covers`, and links directly in the YAML.",

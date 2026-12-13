@@ -49,8 +49,40 @@ python -m docflow eval-suite                  # golden cases: do the evals and g
 python -m docflow calibration                 # reviewer verdicts → promote or tune rules
 python -m docflow verify DOCS-12 --site-url https://chrisjohn83.github.io/SmartTouch-Cloud-Platform
 python -m docflow maintain                    # freshness, coverage, and guardrail report
+python -m docflow ui                          # the docflow interface: every phase in the browser
 python -m pytest -q docflow/tests
 ```
+
+## The docflow interface
+
+The interface lets product managers, writers, and SMEs work through every phase in a browser
+instead of editing YAML by hand. It runs on your machine against your clone of the repository.
+Everything it changes is an ordinary file (`requests/`, `briefs/`, `plans/`, `maps/`, `docs/`),
+so you review, commit, and open a PR the usual way. The sidebar lists the files waiting to be committed.
+
+```bash
+pip install -r docflow/requirements.txt
+python -m docflow ui                 # opens on http://127.0.0.1:8100
+```
+
+Choose your role in the top bar (PM, Writer, or SME) and type your name. The role decides which
+actions are enabled, and your name is written into the activity log and the review signatures.
+The role is a working convention, not a sign-in: the interface binds to `127.0.0.1` only.
+
+| Phase | Who | What happens |
+|---|---|---|
+| 1. Intake | PM, writer | Describe the requirement: output type, product area, audience, problem, outcome, reader tasks, acceptance criteria, release, SME, sources, and the API contract. Saved as `requests/REQ-n.yaml`. |
+| 2. Jira stories | PM, writer | docflow turns the requirement into one epic and one story per recommended page, using the output type's page set. It matches reader tasks and acceptance criteria to stories. Edit the stories, then export them as **CSV** (Jira's external system import) or **JSON**. Nothing is sent to Jira. |
+| 3. RAG coverage | PM, writer | Each story is compared with what is already published. docflow uses SmartTouch RAG when `RAG_URL` is set. Otherwise it uses a local search over the published pages. Each story is marked covered, partial, or a gap, with a suggestion to update a page or create a new one. |
+| 4. Brief and fact check | Writer, SME | The writer creates a brief for a story (keyed by its Jira key, or `DRAFT-n` until there is one), and docflow gathers evidence. The fact check shows which must-cover items are supported by approved evidence. The SME approves or rejects each piece of evidence, resolves conflicts, and approves the brief. |
+| 5. IA and content strategy | Writer, SME, content lead | docflow proposes the strategy, page set, outlines with DITA types, navigation, and metadata. The plan is approved only after the content lead, writer, and SME have all signed and the checklist is complete. |
+| 6. Draft | Writer | Starts drafting (brief sync, new page scaffolds, the DITA map, nav entries). Then shows the exact AI prompt, or writes an AI draft when `ANTHROPIC_API_KEY` is set. |
+| 7. Review | Writer, SME | Evals, DITA and reuse scores, and guardrails on the lines changed since `HEAD`, with the blocking findings first. |
+| 8. Channels | Writer | Builds the web, RAG, PDF, and HTML5 outputs (PDF and HTML5 need `DITA_HOME`). |
+| 9. Verify | Writer | After the deploy, checks the live page and asks SmartTouch the brief's question. |
+
+You can open any phase from the stepper. Locked actions say which role can use them. Set
+`DOCFLOW_ROOT` to serve a different checkout.
 
 ## Profiles: one workflow for every kind of guide
 

@@ -406,6 +406,19 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_ui(args) -> int:
+    """Start the docflow interface for this repository."""
+    try:
+        import uvicorn
+    except ImportError:
+        print("The interface needs FastAPI and uvicorn: pip install -r docflow/requirements.txt", file=sys.stderr)
+        return 1
+    os.environ["DOCFLOW_ROOT"] = str(_root(args))
+    print(f"docflow interface: http://{args.host}:{args.port}  (repository {_root(args)})")
+    uvicorn.run("docflow.ui.app:app", host=args.host, port=args.port, reload=args.reload)
+    return 0
+
+
 def cmd_eval_suite(args) -> int:
     report, ok = golden.run_suite()
     print(report)
@@ -564,6 +577,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--map", default="site.ditamap", help="map to build (site.ditamap or <KEY>.ditamap)")
     p.add_argument("--dest", help="DITA-OT output folder (default build/output/<channel>)")
     p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("ui", help="start the docflow interface (guided phases for PMs, writers, and SMEs)")
+    p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=8100)
+    p.add_argument("--reload", action="store_true", help="reload on code changes (development)")
+    p.set_defaults(func=cmd_ui)
 
     p = sub.add_parser("eval-suite", help="run the golden cases that test the evals and guardrails")
     p.set_defaults(func=cmd_eval_suite)

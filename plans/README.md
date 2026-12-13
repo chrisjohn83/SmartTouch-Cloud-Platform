@@ -22,7 +22,7 @@ the plan is approved.
 | `strategy` | Purpose, reader goal, audience and assumptions, reader questions, scope in and out, content model, voice and style, reuse, success measures, maintenance (owner, cadence, triggers) |
 | `ia.pages` | For every page: `include`, title, role (overview, task, troubleshooting, explanation), DITA topic type (`dita_type`) and short description (`shortdesc`), `sequence`, purpose, H2 `outline`, `covers` (acceptance criteria assigned here), nav status and location, metadata, retrieval questions, `links_to` |
 | `ia` (rest) | Folder, file naming pattern, naming and linking rules, required links, and possible duplicates elsewhere on the site |
-| `review` | Decision (`pending`, `changes_requested`, `approved`), reviewers (content lead, writer, SME), checklist, `changes` (one line per structural edit), `notes` |
+| `review` | Decision (`pending`, `changes_requested`, `approved`), `assigned` reviewers, signed `reviewers` (content lead, writer, SME; empty until each person signs), checklist, `changes` (one line per structural edit), `notes` |
 
 ## Suggested content strategy and IA by output type
 
