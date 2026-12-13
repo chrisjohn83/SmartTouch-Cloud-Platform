@@ -81,7 +81,7 @@ The role is a working convention, not a sign-in: the interface binds to `127.0.0
 | 8. Channels | Writer | Builds the web, RAG, PDF, and HTML5 outputs (PDF and HTML5 need `DITA_HOME`). |
 | 9. Verify | Writer | After the deploy, checks the live page and asks SmartTouch the brief's question. |
 
-You can open any phase from the stepper. Locked actions say which role can use them. Set
+The left pane lists all nine phases for the open request: done phases show a check, the phase the request has reached is marked **Now**, and you can open any phase at any time. Locked actions say which role can use them. Set
 `DOCFLOW_ROOT` to serve a different checkout.
 
 ## Profiles: one workflow for every kind of guide

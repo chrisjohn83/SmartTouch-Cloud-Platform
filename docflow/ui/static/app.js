@@ -144,7 +144,26 @@ async function reload(phase) {
 }
 
 /* ---------- main ---------- */
+function renderPhaseNav() {
+  const nav = $("#phases"); nav.replaceChildren();
+  const r = state.current;
+  const reached = r ? PHASES.findIndex((p) => p.id === r.phase) : -1;
+  const open = state.creating ? "intake" : r ? (state.phase || r.phase) : null;
+  $("#phases-title").textContent = r ? `Phases · ${r.id}` : "Phases";
+  PHASES.forEach((p, i) => {
+    const locked = !r && !(state.creating && i === 0);
+    const status = !r ? "" : i < reached ? "done" : i === reached ? "current" : "";
+    nav.append(h("button", { class: "phase-tab " + status, "aria-current": String(open === p.id) , disabled: locked,
+      title: locked ? "Create or open a request first" : p.guide,
+      onclick: () => { state.phase = p.id; render(); } },
+      h("span", { class: "num" }, status === "done" ? "✓" : String(i + 1)),
+      h("span", { class: "label" }, h("span", { class: "t" }, p.title), h("span", { class: "o" }, p.owner)),
+      status === "current" ? h("span", { class: "now" }, "Now") : null));
+  });
+  if (!r && !state.creating) nav.append(h("p", { class: "small muted", style: "margin:6px 2px 0" }, "Start or open a request to work through the phases."));
+}
 function render() {
+  renderPhaseNav();
   const main = $("#main"); main.replaceChildren();
   if (state.creating) return main.append(intakeForm(null));
   if (!state.current) return main.append(welcome());
@@ -153,11 +172,7 @@ function render() {
   main.append(
     h("div", { class: "panel-head" },
       h("div", {}, h("div", { class: "muted mono small" }, `${r.id} · ${r.requirement.output_type} · requested by ${r.requester}`), h("h1", {}, r.title)),
-      h("span", { class: "chip accent" }, "Now: " + PHASES[currentIndex].title)),
-    h("nav", { class: "stepper", "aria-label": "Phases" }, PHASES.map((p, i) =>
-      h("button", { class: "step" + (i < currentIndex ? " done" : "") + (i === currentIndex ? " current" : ""), "aria-selected": String(state.phase === p.id),
-        onclick: () => { state.phase = p.id; render(); } },
-        h("span", { class: "n" }, `${i + 1}`), h("span", { class: "t" }, p.title), h("span", { class: "o" }, p.owner)))));
+      h("span", { class: "chip accent" }, "Now: " + PHASES[currentIndex].title)));
   const phase = PHASES.find((p) => p.id === state.phase) || PHASES[0];
   const body = h("div", {});
   const split = h("div", { class: "split" }, h("div", {}, h("div", { class: "guide" }, h("b", {}, phase.title + ": "), phase.guide), body), sideColumn(r));
