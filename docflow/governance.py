@@ -25,10 +25,11 @@ from pathlib import Path
 
 import yaml
 
-from . import golden, guardrails, style
+from . import golden, guardrails, style, tracks
 from .common import PACKAGE_DIR
 
 PRINCIPLES = [
+    "Two tracks, one core: General docs and API docs share the gates, briefs, IA, guardrails, and interface; each track brings its own profiles, style guide, evals, impact detection, and example execution.",
     "People decide; automation prepares and checks. docflow never merges a pull request and never leaves a human-gate stage.",
     "Guardrails block, evals advise. A rule becomes blocking only after it has proven accurate on labelled cases and real reviews.",
     "Only approved evidence reaches the drafter, and every new command, version, or port in a draft must trace back to it.",
@@ -68,11 +69,13 @@ EVALS = [
     {"id": "E-PROCEDURE", "measures": "Steps are ordered, not too long, and precise", "how": "Numbered steps, at most 12, no vague wording or TODO markers, sentences of 30 words or fewer"},
     {"id": "E-CLAIMS", "measures": "New specifics are traceable", "how": "Every added command, inline term, version, and port appears in approved evidence, the contract, or the previous page"},
     {"id": "E-COVERAGE", "measures": "The brief's acceptance criteria are met", "how": "Each must_cover item's key words appear on the pages"},
-    {"id": "E-CONTRACT", "measures": "API examples match the OpenAPI contract", "how": "Method, path, and body fields against the spec (API profiles)"},
+    {"id": "E-CONTRACT", "measures": "API examples match the OpenAPI contract", "how": "Method, path, and body fields against the spec (API profiles)", "tracks": ["api"]},
     {"id": "E-DITA", "measures": "Each page is a well-formed DITA topic in Markdown", "how": "Short description, element order for the topic type, one-action steps"},
     {"id": "E-REUSE", "measures": "Single-sourcing", "how": "Changed lines that hard-code a key's value or copy a snippet's text"},
     {"id": "E-STYLE", "measures": "The writing follows the style guide for its content type", "how": "Microsoft Writing Style Guide for guides, Google developer documentation style guide for API docs; on changed lines"},
     {"id": "E-OUTLINE", "measures": "The draft follows the approved IA plan", "how": "Approved title, outline headings in order, links, retrieval questions"},
+    {"id": "E-IMPACT", "measures": "Pages that describe what a PR changed are reviewed", "how": "API: OpenAPI operations changed since the merge base (path-level parameters and $ref schemas included) matched to the pages that call or name them. General: code and config paths matched through impact_map.yaml and front matter describes:. A page passes when the PR updates it or records why it still applies (docs-impact: line)", "ci": True},
+    {"id": "E-EXEC", "measures": "Documented examples still work and do what the page promises", "how": "API: every call to the local V2 API runs against a fresh reference service. General: blocks marked <!-- exec --> run on a fresh Windows runner. expect= checks the output", "ci": True},
     {"id": "E-JUDGE", "measures": "Rubric: accuracy, completeness, task focus, clarity, safety (1-5)", "how": "Optional LLM judge with the versioned prompt judge_v1; sees approved evidence only", "optional": True},
     {"id": "Retrieval", "measures": "The RAG index still retrieves the right pages", "how": "ai_docs.evaluate_retrieval on the rebuilt index after publishing", "after_publish": True},
     {"id": "Citation", "measures": "SmartTouch answers the brief's question by citing the new page", "how": "docflow verify after publishing", "after_publish": True},
@@ -90,7 +93,7 @@ PHASE_CONTROLS = {
                  "note": "The approved plan is what E-OUTLINE and E-DITA score the draft against."},
     "draft":    {"gates": [], "guardrails": ["P-BRIEF-READY", "P-PLAN-APPROVED", "P-APPROVED-EVIDENCE", "P-SCOPE"], "stage": "draft", "evals": [],
                  "note": "Every draft-stage guardrail can reject an AI draft before a file is written. The drafting prompt carries the page's style guide."},
-    "review":   {"gates": ["G4"], "guardrails": [], "stage": "pr", "evals": ["E-STRUCTURE", "E-PROCEDURE", "E-CLAIMS", "E-COVERAGE", "E-CONTRACT", "E-DITA", "E-REUSE", "E-STYLE", "E-OUTLINE", "E-JUDGE"],
+    "review":   {"gates": ["G4"], "guardrails": [], "stage": "pr", "evals": ["E-STRUCTURE", "E-PROCEDURE", "E-CLAIMS", "E-COVERAGE", "E-CONTRACT", "E-DITA", "E-REUSE", "E-STYLE", "E-OUTLINE", "E-JUDGE", "E-IMPACT", "E-EXEC"],
                  "note": "Blocking guardrails fail docs-gate; evals, including the style guide, are posted as advisory scores."},
     "channels": {"gates": [], "guardrails": ["P-REUSE", "P-DITA-STRICT"], "evals": [], "note": "Each output must build cleanly from the same source."},
     "verify":   {"gates": [], "guardrails": [], "evals": ["Retrieval", "Citation"], "note": "Checks after publishing that readers and SmartTouch can find the page."},
@@ -120,6 +123,8 @@ CI_VALIDATORS = [
     (r"docflow reuse check", "Content reuse", "Keys, snippets, conditions, and channels resolve"),
     (r"docflow guard\b", "Guardrails", "Pull-request guardrails on added lines"),
     (r"docflow draft\b", "Guardrails", "Draft-stage guardrails reject an unsafe AI draft"),
+    (r"docflow impact", "Docs impact", "Pages to review for the PR's API operation and code changes (E-IMPACT)"),
+    (r"docflow exec", "Executable examples", "Documented examples run and their promised results are checked (E-EXEC)"),
     (r"docflow eval-suite", "Assurance", "Golden suite: guardrails and evals behave as labelled"),
     (r"docflow eval\b", "Evals", "Advisory evals, including E-STYLE, posted to the PR"),
     (r"docflow examples", "API contract", "Request examples match the OpenAPI contract"),
@@ -192,7 +197,9 @@ def ci_checks(root: Path) -> dict:
                     effect = "stops automation"
                 else:
                     effect = "fails its workflow"
-                checks.append({"workflow": wf.get("name") or file, "file": file, "job": job.get("name") or job_id,
+                excluded = {name for name, t in tracks.tracks().items() if match[0] in (t.get("ci_categories_excluded") or [])}
+                checks.append({"tracks": [t for t in tracks.tracks() if t not in excluded],
+                               "workflow": wf.get("name") or file, "file": file, "job": job.get("name") or job_id,
                                "step": step.get("name") or step.get("uses") or str(step.get("run", "")).split("\n")[0][:60],
                                "category": match[0], "what": match[1], "effect": effect, "triggers": triggers})
     order = {"required": 0, "fails its workflow": 1, "stops automation": 2, "advisory": 3, "report": 4}
@@ -209,7 +216,8 @@ def style_guides() -> dict:
     return {
         "guides": {name: {**g, "rules": [{k: r[k] for k in ("id", "message", "link", "level", "kind")} for r in style.rules_for(name)]}
                    for name, g in cfg["guides"].items()},
-        "paths": cfg.get("paths") or {}, "default": cfg["default"],
+        "paths": {tracks.tracks()[t]["style_guide"]: globs for t, globs in (tracks.config().get("paths") or {}).items()},
+        "default": tracks.tracks()[tracks.config()["default"]]["style_guide"],
     }
 
 
@@ -292,7 +300,8 @@ def model(permissions: dict[str, set[str]] | None = None, roles: dict[str, str] 
         "process_guardrails": PROCESS_GUARDRAILS,
         "limits": config.get("limits", {}),
         "allowlists": {k: len(v or []) for k, v in (config.get("allowlists") or {}).items()},
-        "evals": EVALS,
+        "evals": [{**e, "tracks": e.get("tracks") or [t for t, cfg in tracks.tracks().items() if e["id"] in cfg["evals"]] or list(tracks.tracks())} for e in EVALS],
+        "tracks": {name: {k: t[k] for k in ("name", "summary", "profiles", "style_guide", "evals", "impact", "execution")} for name, t in tracks.tracks().items()},
         "style": style_guides(),
         "ci": ci_checks(root) if root else {"checks": [], "counts": {}, "workflows": 0},
         "assurance": {

@@ -11,7 +11,6 @@ reuse conditions), and reuse keys are masked first. The code-related Google rule
 """
 from __future__ import annotations
 
-import fnmatch
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -71,10 +70,10 @@ def guide_for(profile: str | None = None, path: str | None = None, front_matter:
     for name, guide in cfg["guides"].items():
         if profile and profile in guide["profiles"]:
             return name
-    if path:
-        for name, globs in (cfg.get("paths") or {}).items():
-            if any(fnmatch.fnmatch(path, g) for g in globs):
-                return name
+    if path:  # pages outside a brief: the style guide of the page's track (tracks.yaml paths)
+        from . import tracks
+
+        return tracks.tracks()[tracks.track_for(None, path, front_matter)]["style_guide"]
     return cfg["default"]
 
 

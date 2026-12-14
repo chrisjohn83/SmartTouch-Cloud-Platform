@@ -201,3 +201,29 @@ def test_governance_lists_style_guides_and_ci_checks(client):
     assert "GG-CODE-IN-TEXT" in {r["id"] for r in guides["google"]["rules"]}
     assert "E-STYLE" in {e["id"] for e in model["evals"]}
     assert model["ci"]["workflows"] == 0  # the throwaway repo has no workflows
+
+
+def test_tracks_at_intake_and_in_the_request_list(client):
+    meta = client.get("/api/meta").json()
+    assert set(meta["tracks"]) == {"general", "api"}
+    assert meta["profiles"]["api-how-to"]["track"] == "api" and meta["profiles"]["user-guide"]["track"] == "general"
+    bad = client.post("/api/requests", json={**REQUIREMENT, "track": "api"}, headers=PM)  # user-guide is a General type
+    assert bad.status_code == 400 and "General docs" in bad.json()["detail"]
+    api_req = client.post("/api/requests", json={**REQUIREMENT, "track": "api", "output_type": "api-how-to"}, headers=PM).json()
+    assert api_req["requirement"]["track"] == "api"
+    general = client.post("/api/requests", json=REQUIREMENT, headers=PM).json()
+    assert general["requirement"]["track"] == "general"
+    listed = {r["id"]: r["track"] for r in client.get("/api/requests").json()}
+    assert listed == {api_req["id"]: "api", general["id"]: "general"}
+
+
+def test_impact_and_examples_endpoints(client):
+    rep = client.get("/api/impact").json()
+    assert rep["base"] and rep["pages"] == [] and rep["operations"] == []
+    assert client.get("/api/impact", params={"base": "main; rm -rf /"}).status_code == 400
+    rid = client.post("/api/requests", json=REQUIREMENT, headers=PM).json()["id"]
+    story = client.post(f"/api/requests/{rid}/stories/generate", headers=PM).json()["stories"][0]
+    key = client.post(f"/api/requests/{rid}/stories/{story['id']}/brief", headers=WRITER).json()["key"]
+    assert client.post(f"/api/briefs/{key}/exec", headers=SME).status_code == 403
+    report = client.post(f"/api/briefs/{key}/exec", headers=WRITER).json()
+    assert report == {"pages": [], "passed": 0, "failed": 0}  # the page's example calls port 8090 on a General page: not auto-run

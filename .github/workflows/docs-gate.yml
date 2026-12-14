@@ -226,6 +226,27 @@ jobs:
             gh pr comment "$PR" --body-file comment.md
           fi
 
+  # Digest pick #1: which pages to review for what this PR changed. Advisory: it annotates the
+  # Files tab and writes the job summary, but is not in docs-gate's needs until calibrated.
+  docs-impact:
+    name: Docs impact (advisory)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r docflow/requirements.txt
+      - name: Pages to review for this PR's API and code changes
+        continue-on-error: true
+        env:
+          DOCFLOW_PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: origin/${{ github.base_ref }}
+        run: python -m docflow impact --base "$BASE" --out "$GITHUB_STEP_SUMMARY" --json build/impact.json
+
   docs-gate:
     name: docs-gate
     if: always()

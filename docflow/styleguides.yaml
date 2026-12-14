@@ -4,9 +4,9 @@
 #   Microsoft Writing Style Guide  - user, installation, configuration, and other guides
 #   Google developer documentation style guide - API documentation
 #
-# A page's guide comes from its brief's profile. Pages outside a brief use `paths` (the
-# same folders .vale.ini maps to each Vale package), and front matter `style-guide:` can
-# override either. Vale runs the complete official packages in CI; docflow's own rules
+# A page's guide comes from its brief's profile. Pages outside a brief use their track's
+# guide (tracks.yaml `paths`, the same folders .vale.ini maps to each Vale package), and
+# front matter `style-guide:` can override either. Vale runs the complete official packages in CI; docflow's own rules
 # below are the subset that is checked on every PR, scored, golden-tested, and calibrated.
 
 guides:
@@ -23,9 +23,6 @@ guides:
     profiles: [api-how-to, api-reference]
     voice: Conversational, friendly, and respectful without being frivolous. Second person, present tense, code in code font.
 
-# Pages that are not in a brief: first matching glob wins; otherwise `default`.
-paths:
-  google: ["docs/api-reference/**", "docs/playground/**", "docs/openapi/**"]
 default: microsoft
 
 # Words that may stay capitalized in a sentence-case heading.

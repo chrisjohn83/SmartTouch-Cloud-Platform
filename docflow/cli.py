@@ -11,7 +11,7 @@ from . import brief as briefs
 from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
 from . import channels as channel_out
 from . import dita as dita_rules
-from . import reuse, style
+from . import execute, impact, reuse, style
 from . import plan as plans
 from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
 from .jira import Jira, JiraError
@@ -343,6 +343,62 @@ def cmd_dita(args) -> int:
     return 0  # advisory
 
 
+def cmd_impact(args) -> int:
+    """Docs impact: pages to review for what this PR changed (API operations and mapped code paths)."""
+    import json as _json
+    import os
+
+    root = _root(args)
+    since = impact.merge_base(root, args.base) if not args.no_merge_base else args.base
+    body = os.environ.get("DOCFLOW_PR_BODY", "")
+    if args.pr_body_file:
+        body = Path(args.pr_body_file).read_text(encoding="utf-8")
+    report = impact.analyse(root, since, None if args.working_tree else "HEAD", body)
+    text = impact.markdown(report)
+    print(text)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(_json.dumps(report, indent=2), encoding="utf-8")
+    need = [p for p in report["pages"] if p["status"] == "needs review"]
+    for p in need:  # GitHub annotations on the PR's Files tab
+        print(f"::warning file={p['page']}::Docs impact: {p['reasons'][0]}")
+    return 1 if (args.strict and need) else 0
+
+
+def cmd_exec(args) -> int:
+    """Run documented examples: API calls against a fresh reference service, and <!-- exec --> blocks."""
+    import json as _json
+
+    root = _root(args)
+    pages = None
+    if args.files:
+        pages = list(args.files)
+    elif args.changed_from or args.impacted_from:
+        base = args.changed_from or args.impacted_from
+        since = impact.merge_base(root, base)
+        pages = [f for f in impact.changed_paths(root, since) if f.startswith("docs/") and f.endswith(".md")]
+        if args.impacted_from:
+            pages += [p["page"] for p in impact.analyse(root, since)["pages"]]
+        pages = sorted(set(pages))
+    report = execute.run(root, pages, args.track, start_services=args.start_services, install=args.install)
+    text = execute.markdown(report)
+    print(text)
+    for page in report["pages"]:
+        for block in page["blocks"]:
+            if block["status"] != "passed":
+                print(f"::error file={page['page']},line={block['line']}::Example failed: {block['message']}")
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(_json.dumps(report, indent=2), encoding="utf-8")
+    return 1 if report["failed"] else 0
+
+
 def cmd_style(args) -> int:
     """Advisory: style-guide check (Microsoft for guides, Google for API docs) on whole pages."""
     root = _root(args)
@@ -588,6 +644,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
     p.add_argument("--limit", type=int, default=40, help="rows and findings to show")
     p.set_defaults(func=cmd_dita)
+
+    p = sub.add_parser("impact", help="docs impact: pages to review for what this PR changed (API operations, code paths)")
+    p.add_argument("--base", default="origin/main", help="the branch the PR merges into; compared from its merge base")
+    p.add_argument("--no-merge-base", action="store_true", help="compare with --base itself, not the merge base")
+    p.add_argument("--working-tree", action="store_true", help="include uncommitted changes")
+    p.add_argument("--pr-body-file", help="file with the PR description (else $DOCFLOW_PR_BODY), for docs-impact: lines")
+    p.add_argument("--out"); p.add_argument("--json")
+    p.add_argument("--strict", action="store_true", help="exit 1 while any page needs review")
+    p.set_defaults(func=cmd_impact)
+
+    p = sub.add_parser("exec", help="run documented examples and check what the page promises")
+    p.add_argument("files", nargs="*")
+    p.add_argument("--track", choices=["api", "general", "all"], default="all")
+    p.add_argument("--changed-from", help="only pages this PR changed (from the merge base with this ref)")
+    p.add_argument("--impacted-from", help="pages this PR changed plus pages its docs impact flags")
+    p.add_argument("--start-services", action="store_true", help="start a fresh reference API for API pages")
+    p.add_argument("--install", action="store_true", help="install the service's requirements first")
+    p.add_argument("--out"); p.add_argument("--json")
+    p.set_defaults(func=cmd_exec)
 
     p = sub.add_parser("style", help="advisory style-guide check: Microsoft for guides, Google for API docs")
     p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")

@@ -50,6 +50,8 @@ python -m docflow calibration                 # reviewer verdicts → promote or
 python -m docflow verify DOCS-12 --site-url https://chrisjohn83.github.io/SmartTouch-Cloud-Platform
 python -m docflow maintain                    # freshness, coverage, and guardrail report
 python -m docflow ui                          # the docflow interface: every phase in the browser
+python -m docflow impact --base origin/main    # pages to review for what this branch changed
+python -m docflow exec --track api --start-services   # run the documented API examples
 python -m pytest -q docflow/tests
 ```
 
@@ -85,7 +87,7 @@ The left pane lists all nine phases for the open request: done phases show a che
 `DOCFLOW_ROOT` to serve a different checkout.
 
 **Governance.** The **Governance** tab in the left pane shows the framework's governance model. Each phase also has a
-"Governance in this phase" box that names the gate, guardrails, and evals that apply there. The model has six components, all read
+"Governance in this phase" box that names the gate, guardrails, and evals that apply there. The model has six components and covers both tracks, all read
 from the live configuration, so the page shows what actually runs:
 
 | Layer | What it is | Source |
@@ -99,6 +101,75 @@ from the live configuration, so the page shows what actually runs:
 
 With a request open, the Human gates view shows whether the request has passed each gate, who passed it, and when, including
 evidence counts, open conflicts, the three plan signatures, and the review checklist. The Roles view shows what each role can do.
+
+## Two tracks: General docs and API docs
+
+docflow is one framework with two tracks (`tracks.yaml`). They share the core: requests,
+Jira stories, RAG coverage, briefs and the fact check, content strategy and IA, the human
+gates, guardrails, DITA and reuse, channels, verify, and the interface. Each track brings
+its own output types, style guide, evals, impact detection, and way of running examples.
+
+| | General docs | API docs |
+|---|---|---|
+| Output types | user-guide, installation, configuration, deployment, troubleshooting, tutorial, explanation | api-how-to, api-reference |
+| Style guide | Microsoft Writing Style Guide | Google developer documentation style guide |
+| Docs impact (E-IMPACT) | Changed code, script, and config paths → pages, through `impact_map.yaml` and front matter `describes:` | Changed OpenAPI operations → every page that calls or names them |
+| Examples (E-EXEC) | Blocks marked `<!-- exec -->` run on a fresh Windows runner | Every call to the local V2 API runs against a fresh reference service |
+| Extra checks | | E-CONTRACT, OpenAPI lint, breaking changes, conformance |
+
+A request picks its track at intake, and the track limits its output types. A page outside
+a brief gets its track from `paths` in `tracks.yaml` (front matter `track:` overrides it),
+and its style guide follows the track. The Governance page can show either track or both.
+
+## Docs impact (E-IMPACT)
+
+When a pull request changes something a page describes, `docflow impact` lists the page.
+It runs in docs-gate as an advisory job: it annotates the Files tab and writes the job
+summary, but doesn't block yet.
+
+- **API track:** OpenAPI operations are compared between the PR's merge base and its head,
+  after resolving `$ref`s and merging path-level parameters into each operation. A shared
+  parameter or a referenced schema that changes flags every operation that uses it. Each
+  changed operation is matched to the pages that call it (PowerShell or curl examples) or
+  name it (method and path, or operationId).
+- **General track:** changed files are matched to pages through `docflow/impact_map.yaml`,
+  and through any page's front matter `describes: ["path/glob"]`.
+
+The comparison starts at the merge base, so changes made on `main` after the branch was
+created are not reported as this PR's. A flagged page is **updated** when the PR changes it,
+**acknowledged** when the PR description has a line for it, and **needs review** otherwise:
+
+```text
+docs-impact: docs/developers/windows-onboarding/first-api-call.md unaffected, only a log message changed
+```
+
+## Executable examples (E-EXEC)
+
+`docflow exec` runs documented code blocks and checks what the page promises
+(`exec.yaml`). The `docflow examples` workflow runs it on the pages a PR changed or impacted.
+A broken example fails that workflow, which is not yet one of docs-gate's required jobs.
+
+- **API track:** every PowerShell or shell block that calls the local V2 API runs, plus the
+  blocks that only set variables for it. Each page runs in one session, so `$headers` set in one
+  block is there for the next. Pages run in navigation order against one fresh instance of the
+  reference service, so a quickstart that registers a device comes before the one that reads it.
+  An HTTP error fails the block.
+- **General track:** only blocks a writer marks run, on a fresh Windows runner.
+
+Marks are HTML comments on the line before a block, so readers never see them:
+
+```markdown
+<!-- exec: expect="sensor-001" expect="online" -->
+<!-- exec -->              run this block (General track)
+<!-- exec: skip -->        never run this block
+<!-- exec: expect-fail --> this block must fail
+<!-- exec: timeout=120 -->
+```
+
+Placeholders such as `API_TOKEN` and `DEVICE_ID` are replaced from `vars` in `exec.yaml`
+(never `$env:API_TOKEN` or `export API_TOKEN=`), and reuse keys are resolved first. On a
+Windows machine without PowerShell 7, Windows PowerShell 5.1 is used. The Review phase in
+the interface shows the docs impact for your working copy and has a **Run examples** button.
 
 ## Style guides
 

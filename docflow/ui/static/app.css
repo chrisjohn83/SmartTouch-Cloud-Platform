@@ -137,3 +137,16 @@ button.secondary.active { border-color: var(--accent); color: var(--accent); bac
 .gov-row { display: grid; grid-template-columns: 84px 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .gov-k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding-top: 2px; }
 @media (max-width: 1100px) { .layers, .gates { grid-template-columns: 1fr 1fr; } }
+
+/* tracks */
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.segmented button { text-align: left; display: grid; gap: 2px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 12px; cursor: pointer; font: inherit; color: inherit; }
+.segmented button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.segmented button:disabled { cursor: not-allowed; opacity: .7; }
+.segmented.compact { display: inline-flex; gap: 4px; }
+.segmented.compact button { padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.chip.track-general { background: #e7f5ff; border-color: #a5d8ff; color: #1864ab; }
+.chip.track-api { background: #f3f0ff; border-color: #d0bfff; color: #5f3dc4; }
+.track-card.track-general { border-top: 3px solid #339af0; }
+.track-card.track-api { border-top: 3px solid #7950f2; }
+code { font-variant-ligatures: none; }

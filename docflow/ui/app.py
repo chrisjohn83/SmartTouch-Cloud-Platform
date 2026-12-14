@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import brief as briefs
 from .. import channels as channel_out
-from .. import coverage, dita, draft, evals, evidence, factcheck, governance, guardrails, maintain, profiles, reuse, stories, verify
+from .. import coverage, dita, draft, evals, evidence, execute, factcheck, governance, guardrails, impact, maintain, tracks, profiles, reuse, stories, verify
 from .. import plan as plans
 from .. import requests_store as store
 from ..common import Finding, docs_relative, has_errors
@@ -118,7 +118,8 @@ def meta() -> dict:
     return {
         "roles": store.ROLES,
         "phases": store.PHASES,
-        "profiles": {name: {"diataxis": p["diataxis"], "dita": dita.topic_type(name)} for name, p in profiles.all_profiles().items()},
+        "profiles": {name: {"diataxis": p["diataxis"], "dita": dita.topic_type(name), "track": tracks.track_for(name)} for name, p in profiles.all_profiles().items()},
+        "tracks": {name: {"name": t["name"], "summary": t["summary"], "profiles": t["profiles"], "style_guide": t["style_guide"]} for name, t in tracks.tracks().items()},
         "attributes": lib.attributes,
         "channels": {n: {"format": c.get("format") or "", "description": c.get("description", "")} for n, c in lib.channels.items()},
         "specs": specs,
@@ -145,6 +146,7 @@ def contracts(spec: str) -> list[dict]:
 def list_requests() -> list[dict]:
     return [{"id": r["id"], "title": r.get("title"), "phase": r.get("phase"), "updated": r.get("updated"),
              "output_type": (r.get("requirement") or {}).get("output_type"), "stories": len(r.get("stories") or []),
+             "track": (r.get("requirement") or {}).get("track") or tracks.track_for((r.get("requirement") or {}).get("output_type")),
              "briefs": r.get("briefs") or []} for r in store.list_all(ROOT)]
 
 
@@ -153,8 +155,14 @@ def clean_requirement(body: dict) -> dict:
     output_type = body.get("output_type") or "user-guide"
     if output_type not in profiles.all_profiles():
         raise HTTPException(400, f"unknown output type {output_type}")
+    track = body.get("track") or tracks.track_for(output_type)
+    if track not in tracks.tracks():
+        raise HTTPException(400, f"unknown track {track}")
+    if output_type not in tracks.profiles_for(track):
+        raise HTTPException(400, f"{output_type} belongs to the {tracks.tracks()[tracks.track_for(output_type)]['name']} track, not {tracks.tracks()[track]['name']}")
     req = {
         "title": (body.get("title") or "").strip(),
+        "track": track,
         "output_type": output_type,
         "product_area": (body.get("product_area") or "").strip(),
         "audience": lines(body.get("audience")) or ["developer"],
@@ -575,6 +583,43 @@ def review(key: str, judge: bool = False) -> dict:
             reuse_problems += [{"where": p.where, "message": p.message} for p in reuse.check_text(target.read_text(encoding="utf-8"), ROOT, page["path"])]
     return {"evals": evals.to_json(brief, results)["evals"], "guardrails": findings_json(guard),
             "blocking": has_errors(guard) or bool(reuse_problems), "reuse": reuse_problems}
+
+
+# --- docs impact and executable examples ------------------------------------------------
+
+def _default_base() -> str:
+    for ref in ("origin/main", "main", "origin/master", "master"):
+        if subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=ROOT, capture_output=True).returncode == 0:
+            return ref
+    return "HEAD"
+
+
+@app.get("/api/impact")
+def docs_impact(base: str | None = None) -> dict:
+    """Pages to review for the changes in this working copy, measured from its merge base with main."""
+    ref = base or _default_base()
+    if not re.fullmatch(r"[\w./~^-]+", ref):
+        raise HTTPException(400, "bad base ref")
+    try:
+        since = impact.merge_base(ROOT, ref)
+        report = impact.analyse(ROOT, since, None)
+    except RuntimeError as error:
+        raise HTTPException(400, str(error))
+    return {"base": ref, **report}
+
+
+@app.post("/api/briefs/{key}/exec")
+def run_examples(key: str, x_docflow_role: str = Header(None), x_docflow_user: str = Header(None)) -> dict:
+    """Run the brief's pages' examples on this machine (API pages against a fresh reference service)."""
+    role, who = actor(x_docflow_role, x_docflow_user)
+    allow("draft", role)
+    _, brief = load_brief(key)
+    pages = [p["path"] for p in brief["pages"] if (ROOT / p["path"]).is_file()]
+    try:
+        report = execute.run(ROOT, pages, "all", start_services=True)
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
+        raise HTTPException(400, f"Could not start the reference service: {error}")
+    return report
 
 
 # --- channels and verify ------------------------------------------------------------

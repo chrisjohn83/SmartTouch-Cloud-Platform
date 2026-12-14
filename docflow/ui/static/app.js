@@ -117,6 +117,7 @@ async function refreshRequests() {
     list.append(h("li", {}, h("button", { "aria-current": String(state.current && state.current.id === r.id),
       onclick: () => { if (!state.current || state.current.id !== r.id) state.phase = null; state.view = null; openRequest(r.id); } },
       h("div", { class: "rid" }, r.id + " · " + (r.output_type || "")), h("div", {}, r.title),
+      h("span", { class: "chip track-" + (r.track || "general"), style: "margin:4px 0" }, (state.meta.tracks[r.track || "general"] || {}).name || r.track),
       h("div", { class: "row small" }, h("span", { class: "chip accent" }, phase ? phase.title : r.phase), r.briefs.length ? h("span", { class: "muted" }, r.briefs.join(", ")) : null))));
   }
 }
@@ -178,7 +179,7 @@ function render() {
   const currentIndex = PHASES.findIndex((p) => p.id === r.phase);
   main.append(
     h("div", { class: "panel-head" },
-      h("div", {}, h("div", { class: "muted mono small" }, `${r.id} · ${r.requirement.output_type} · requested by ${r.requester}`), h("h1", {}, r.title)),
+      h("div", {}, h("div", { class: "muted mono small" }, `${r.id} · ${(state.meta.tracks[r.requirement.track || (state.meta.profiles[r.requirement.output_type] || {}).track] || {}).name || ""} · ${r.requirement.output_type} · requested by ${r.requester}`), h("h1", {}, r.title)),
       h("span", { class: "chip accent" }, "Now: " + PHASES[currentIndex].title)));
   const phase = PHASES.find((p) => p.id === state.phase) || PHASES[0];
   const body = h("div", {});
@@ -205,11 +206,20 @@ function sideColumn(r) {
 
 /* ---------- 1. intake ---------- */
 function intakeForm(r) {
-  const req = r ? r.requirement : { output_type: "user-guide", audience: ["developer"], priority: "Medium" };
+  const req = r ? r.requirement : { output_type: state.newTrack === "api" ? "api-how-to" : "user-guide", audience: ["developer"], priority: "Medium" };
+  let track = req.track || (state.meta.profiles[req.output_type] || {}).track || "general";
   const editable = can("edit_request");
   const f = {};
   const field = (key, label, el, hint) => { f[key] = el; return h("label", {}, label, hint ? h("span", { class: "hint" }, hint) : null, el); };
-  const types = Object.entries(state.meta.profiles).map(([k, v]) => h("option", { value: k, selected: k === req.output_type }, `${k} (DITA ${v.dita})`));
+  const typeSel = h("select", {});
+  const fillTypes = () => fill(typeSel, Object.entries(state.meta.profiles).filter(([, v]) => v.track === track)
+    .map(([k, v]) => h("option", { value: k, selected: k === req.output_type }, `${k} (DITA ${v.dita})`)));
+  fillTypes();
+  const trackPick = h("div", { class: "segmented", role: "radiogroup", "aria-label": "Framework track" });
+  const drawTracks = () => fill(trackPick, Object.entries(state.meta.tracks).map(([k, t]) => h("button", { type: "button", role: "radio", "aria-checked": String(k === track),
+    disabled: !editable || (r && (r.stories || []).length > 0), title: t.summary,
+    onclick: () => { track = k; fillTypes(); drawTracks(); } }, h("b", {}, t.name), h("span", { class: "small muted" }, t.summary))));
+  drawTracks();
   const sources = h("textarea", { placeholder: "file:services/platform-api-v2/README.md#Run locally\nnote:Supported on Windows 11\njira:DOCS-9|Port changed to 8090\nurl:https://…|What it says" },
     (req.sources || []).map((s) => s.kind === "file" ? `file:${s.path}${s.locator ? "#" + s.locator : ""}` : s.kind === "note" ? `note:${s.text}` : `${s.kind}:${s.key || s.url}|${s.summary || ""}`).join("\n"));
   const specSel = h("select", {}, h("option", { value: "" }, "— none —"), state.meta.specs.map((s) => h("option", { value: s, selected: req.contract && req.contract.spec === s }, s)));
@@ -225,9 +235,10 @@ function intakeForm(r) {
   const form = h("div", { class: "panel" },
     h("h2", {}, r ? "Requirement" : "New documentation request"),
     !r ? h("div", { class: "guide" }, h("b", {}, "Intake: "), PHASES[0].guide) : null,
+    h("label", { style: "margin-bottom:12px" }, "Framework track", h("span", { class: "hint" }, "Decides the output types, style guide, checks, impact detection, and how examples are run"), trackPick),
     h("div", { class: "grid2" },
       field("title", "Title", h("input", { type: "text", value: req.title || "", placeholder: "Set up the Windows local development environment" })),
-      field("output_type", "Output type", h("select", {}, types), "Decides the page structure, checks, and DITA topic type"),
+      field("output_type", "Output type", typeSel, "Decides the page structure, checks, and DITA topic type"),
       field("product_area", "Product area", h("input", { type: "text", value: req.product_area || "", placeholder: "local development tools" })),
       field("audience", "Audience", h("input", { type: "text", value: (req.audience || []).join(", "), placeholder: "developer, admin" }), "Comma-separated"),
     ),
@@ -257,7 +268,7 @@ function intakeForm(r) {
       return null;
     };
     const ops = [...opsBox.querySelectorAll("input:checked")].map((i) => i.value);
-    const body = { title: f.title.value, output_type: f.output_type.value, product_area: f.product_area.value,
+    const body = { title: f.title.value, track, output_type: f.output_type.value, product_area: f.product_area.value,
       audience: f.audience.value.split(",").map((s) => s.trim()).filter(Boolean), problem: f.problem.value, outcome: f.outcome.value,
       reader_tasks: lines(f.reader_tasks.value), acceptance_criteria: lines(f.acceptance_criteria.value),
       target_release: f.target_release.value, due_date: f.due_date.value, priority: f.priority.value, sme: f.sme.value,
@@ -544,6 +555,34 @@ async function reviewPhase() {
       h("div", { class: "bar" }, h("i", { style: `width:${e.score == null ? 0 : Math.round(e.score * 100)}%` })), h("div", { class: "small muted" }, `${e.findings.length} findings`))))));
   out.append(h("div", { class: "panel" }, h("h2", {}, "Guardrails (docs-gate blocks on errors)"), findingsList(res.guardrails, "No guardrail findings on changed lines."),
     res.reuse.length ? findingsList(res.reuse.map((r) => ({ level: "error", rule: "REUSE", message: r.message, where: r.where }))) : null));
+  const briefPages = new Set(((await api("GET", `/api/briefs/${key}`)).brief.pages || []).map((p) => p.path));
+  const impactBox = h("div", {}, h("p", { class: "small muted" }, "Checking what your changes affect…"));
+  const execBox = h("div", {});
+  out.append(h("div", { class: "grid2" },
+    h("div", { class: "panel" }, h("h2", {}, "Docs impact (E-IMPACT)"),
+      h("p", { class: "small muted" }, "Pages that describe an API operation or a code or config file changed in this working copy since it branched from main. CI runs the same check on every pull request."),
+      impactBox),
+    h("div", { class: "panel" }, h("h2", {}, "Executable examples (E-EXEC)"),
+      h("p", { class: "small muted" }, "Runs this brief's examples on this machine: API calls against a fresh local V2 service, and blocks marked ", h("code", {}, "<!-- exec -->"), ". CI runs them on fresh runners."),
+      can("draft") ? h("button", { class: "secondary", onclick: (e) => run(e.target, async () => showExec(await api("POST", `/api/briefs/${key}/exec`))) }, "Run examples") : lockNote("draft"),
+      execBox)));
+  api("GET", "/api/impact").then((rep) => {
+    const pages = rep.pages;
+    fill(impactBox, rep.operations.length ? h("p", { class: "small" }, h("b", {}, "Changed operations: "), rep.operations.map((o) => `${o.label} ${o.change}`).join(", ")) : null,
+      pages.length ? h("table", {}, h("tbody", {}, pages.map((p) => h("tr", {},
+        h("td", { class: "mono small" }, p.page, briefPages.has(p.page) ? h("span", { class: "chip accent", style: "margin-left:6px" }, "this brief") : null),
+        h("td", {}, h("span", { class: "chip " + (p.status === "updated" ? "good" : p.status === "acknowledged" ? "" : "warn") }, p.status)),
+        h("td", { class: "small" }, p.reasons.join("; "))))))
+        : h("p", { class: "small muted" }, `Nothing to review: no documented operation or mapped file changed since ${rep.base}.`));
+  }).catch((e) => fill(impactBox, h("p", { class: "small muted" }, e.message)));
+  function showExec(rep) {
+    if (!rep.pages.length) return fill(execBox, h("p", { class: "small muted" }, "No runnable examples on this brief's pages. API calls to the local service run automatically on API pages; mark other blocks with ", h("code", {}, "<!-- exec -->"), "."));
+    fill(execBox, h("p", {}, h("span", { class: "chip " + (rep.failed ? "bad" : "good") }, rep.failed ? `${rep.failed} failed` : "All passed"), ` ${rep.passed} block(s) passed`),
+      rep.pages.map((p) => h("details", { open: p.blocks.some((b) => b.status !== "passed") }, h("summary", { class: "mono small" }, p.page),
+        h("ul", { class: "findings" }, p.blocks.map((b) => h("li", { class: b.status === "passed" ? "info" : "error" },
+          h("b", {}, `line ${b.line} · ${b.lang} · ${b.status}`), b.message ? " " + b.message : "",
+          b.output ? h("pre", { style: "max-height:160px;overflow:auto" }, b.output.slice(0, 2000)) : null))))));
+  }
   out.append(h("div", { class: "panel" }, h("h2", {}, "Eval findings (advisory)"),
     res.evals.filter((e) => e.findings.length).map((e) => h("details", {}, h("summary", {}, `${e.id} · ${e.findings.length}`), findingsList(e.findings.map((f) => ({ ...f, rule: f.rule && f.rule !== e.id ? f.rule : "" }))))),
     h("div", { class: "row", style: "margin-top:10px" },
@@ -630,6 +669,8 @@ function phaseGovernance(phaseId) {
         named.map((id) => h("span", { class: "chip bad", title: (ruleById(id) || {}).rule || "" }, id)))));
   }
   const profile = state.current && state.current.requirement && state.current.requirement.output_type;
+  const trackId = state.current && (state.current.requirement.track || (state.meta.profiles[profile] || {}).track);
+  if (trackId) blocks.unshift(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "Track"), h("div", {}, h("span", { class: "chip track-" + trackId }, state.gov.tracks[trackId].name))));
   if (profile && ["brief", "ia", "draft", "review"].includes(phaseId)) {
     const guide = Object.values(state.gov.style.guides).find((x) => x.profiles.includes(profile));
     if (guide) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "Style guide"),
@@ -637,8 +678,9 @@ function phaseGovernance(phaseId) {
   }
   if (phaseId === "review" && state.gov.ci.checks.length) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "CI"),
     h("div", {}, `${state.gov.ci.counts.required || 0} required checks in docs-gate`, h("div", { class: "muted small" }, `${state.gov.ci.checks.length} validations across ${state.gov.ci.workflows} workflows`))));
-  if (c.evals.length) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "Evals"),
-    h("div", { class: "row", style: "gap:4px" }, c.evals.map((id) => h("span", { class: "chip accent", title: (state.gov.evals.find((e) => e.id === id) || {}).measures }, id)))));
+  const phaseEvals = c.evals.filter((id) => !trackId || state.gov.tracks[trackId].evals.includes(id) || !state.gov.evals.some((e) => e.id === id && e.tracks.length === 1));
+  if (phaseEvals.length) blocks.push(h("div", { class: "gov-row" }, h("span", { class: "gov-k" }, "Evals"),
+    h("div", { class: "row", style: "gap:4px" }, phaseEvals.map((id) => h("span", { class: "chip accent", title: (state.gov.evals.find((e) => e.id === id) || {}).measures }, id)))));
   return h("aside", { class: "panel gov-box" },
     h("div", { class: "row" }, h("h2", { style: "margin:0" }, "Governance in this phase"), h("span", { class: "spacer" }),
       h("button", { class: "ghost small", onclick: () => { state.view = "governance"; render(); } }, "Model →")),
@@ -647,6 +689,8 @@ function phaseGovernance(phaseId) {
     c.stage ? h("p", { class: "small muted", style: "margin-top:8px" }, "Red blocks, amber warns, blue redacts or drops at the ", h("b", {}, c.stage), " stage.") : null);
 }
 
+const govTrack = () => state.govTrack || "all";
+const inTrack = (item) => govTrack() === "all" || !item.tracks || item.tracks.includes(govTrack());
 function governancePage() {
   const g = state.gov;
   if (!g) return h("div", { class: "panel" }, "The governance model could not be loaded.");
@@ -659,6 +703,10 @@ function governancePage() {
       state.current ? h("span", { class: "chip accent" }, "Showing status for " + state.current.id) : null),
     h("div", { class: "guide" }, h("b", {}, "Governance: "),
       "people decide at four gates, guardrails enforce hard limits that block, evals and the style guides measure quality and advise, CI runs every check on every pull request, and the golden suite and reviewer calibration decide when a check has earned the right to block. Everything here is read from the live configuration (states.yaml, guardrails.yaml, styleguides.yaml, .github/workflows, golden cases)."),
+    h("div", { class: "row", style: "margin:0 0 12px" }, h("span", { class: "small muted" }, "Framework track:"),
+      h("div", { class: "segmented compact", role: "radiogroup", "aria-label": "Show governance for" },
+        [["all", "Both tracks"], ...Object.entries(g.tracks).map(([k, t]) => [k, t.name])].map(([k, label]) =>
+          h("button", { type: "button", role: "radio", "aria-checked": String(govTrack() === k), onclick: () => { state.govTrack = k; render(); } }, label)))),
     h("nav", { class: "tabs", role: "tablist" }, tabs.map(([id, name]) =>
       h("button", { role: "tab", "aria-selected": String(state.govTab === id), onclick: () => { state.govTab = id; render(); } }, name))),
     body);
@@ -670,13 +718,16 @@ function governancePage() {
 function govOverview() {
   const g = state.gov;
   const blocking = g.guardrails.filter((r) => r.pr === "block").length;
-  const ci = g.ci.counts || {};
+  const ciChecks = g.ci.checks.filter(inTrack);
+  const ci = {}; ciChecks.forEach((c) => { ci[c.effect] = (ci[c.effect] || 0) + 1; });
+  const guides = Object.entries(g.style.guides).filter(([name]) => govTrack() === "all" || g.tracks[govTrack()].style_guide === name);
+  const evalsShown = g.evals.filter(inTrack);
   const layers = [
     { t: "Human gates", v: g.gates.length, d: "decisions only people make", s: "gates", c: "gate" },
     { t: "Guardrails", v: g.guardrails.length + g.process_guardrails.length, d: `hard limits · ${blocking} block a PR`, s: "guardrails", c: "guard" },
-    { t: "Evals", v: g.evals.length, d: "advisory quality scores", s: "evals", c: "eval" },
-    { t: "Style guides", v: Object.keys(g.style.guides).length, d: Object.values(g.style.guides).map((x) => x.name.split(" ")[0]).join(" · ") + " style", s: "style", c: "style" },
-    { t: "CI checks", v: g.ci.checks.length, d: `${ci.required || 0} required · ${g.ci.workflows} workflows`, s: "ci", c: "ci" },
+    { t: "Evals", v: evalsShown.length, d: "advisory quality scores", s: "evals", c: "eval" },
+    { t: "Style guides", v: guides.length, d: guides.map(([, x]) => x.name.split(" ")[0]).join(" · ") + " style", s: "style", c: "style" },
+    { t: "CI checks", v: ciChecks.length, d: `${ci.required || 0} required · ${g.ci.workflows} workflows`, s: "ci", c: "ci" },
     { t: "Assurance", v: g.assurance.golden_cases, d: "golden cases keep checks honest", s: "assurance", c: "assure" },
   ];
   const phases = PHASES.map((p) => [p, g.phase_controls[p.id]]);
@@ -684,6 +735,16 @@ function govOverview() {
     h("h2", { style: "margin:0 0 8px" }, "Governance components"),
     h("div", { class: "layers" }, layers.map((l, i) => h("button", { class: "layer " + l.c, onclick: () => { state.govTab = l.s; render(); } },
       h("div", { class: "muted small" }, "Component " + (i + 1)), h("div", { class: "lt" }, l.t), h("div", { class: "lv" }, l.v), h("div", { class: "small muted" }, l.d)))),
+    h("div", { class: "panel" }, h("h2", {}, "Two tracks, one shared core"),
+      h("p", { class: "small muted" }, "Requests, stories, coverage, briefs and fact check, content strategy and IA, the human gates, guardrails, DITA and reuse, channels, and verify are shared. Each track brings its own:"),
+      h("div", { class: "grid2" }, Object.entries(g.tracks).filter(([k]) => govTrack() === "all" || govTrack() === k).map(([k, t]) => h("div", { class: "card track-card track-" + k },
+        h("div", { class: "row" }, h("b", { style: "font-size:15px" }, t.name), h("span", { class: "spacer" }), h("span", { class: "chip" }, g.style.guides[t.style_guide].name)),
+        h("p", { class: "small muted", style: "margin:4px 0 8px" }, t.summary),
+        h("table", { class: "kv" }, h("tbody", {},
+          h("tr", {}, h("th", {}, "Output types"), h("td", {}, t.profiles.map((p) => h("span", { class: "chip", style: "margin:1px" }, p)))),
+          h("tr", {}, h("th", {}, "Evals"), h("td", { class: "small" }, t.evals.join(", "))),
+          h("tr", {}, h("th", {}, "Docs impact"), h("td", { class: "small" }, t.impact)),
+          h("tr", {}, h("th", {}, "Examples"), h("td", { class: "small" }, t.execution)))))))),
     h("div", { class: "panel" }, h("h2", {}, "Principles"),
       h("ol", { class: "principles" }, g.principles.map((p) => h("li", {}, p)))),
     h("div", { class: "panel" }, h("h2", {}, "Where each control applies"),
@@ -693,7 +754,7 @@ function govOverview() {
           h("td", {}, c.gates.map((id) => h("div", {}, gateById(id).name))),
           h("td", {}, c.stage ? h("span", { class: "chip" }, c.stage + "-stage rules") : null, " ",
             c.guardrails.map((id) => h("span", { class: "chip", style: "margin:1px" }, id))),
-          h("td", {}, c.evals.map((id) => h("span", { class: "chip accent", style: "margin:1px" }, id)))))))),
+          h("td", {}, c.evals.filter((id) => inTrack(g.evals.find((e) => e.id === id) || {})).map((id) => h("span", { class: "chip accent", style: "margin:1px" }, id)))))))),
     h("div", { class: "panel" }, h("h2", {}, "How an eval becomes a guardrail"),
       h("div", { class: "flow" },
         ["Eval finds an issue (advisory)", "Reviewer marks it useful or noise", "Calibration measures precision",
@@ -763,12 +824,13 @@ function govGuardrails() {
 
 function govEvals() {
   const g = state.gov;
-  const kind = (e) => e.after_publish ? h("span", { class: "chip" }, "after publishing") : e.optional ? h("span", { class: "chip" }, "optional") : h("span", { class: "chip accent" }, "every PR");
+  const kind = (e) => e.after_publish ? h("span", { class: "chip" }, "after publishing") : e.optional ? h("span", { class: "chip" }, "optional") : e.ci ? h("span", { class: "chip accent" }, "CI, every PR") : h("span", { class: "chip accent" }, "every PR");
   return h("div", {},
     h("div", { class: "panel" }, h("h2", {}, "Evals measure, they don't block"),
       h("p", { class: "small" }, "Evals score each brief's pages and post the findings as one PR comment that updates in place. They never fail docs-gate. Every finding carries its eval id so reviewers can calibrate it."),
       h("table", {}, h("thead", {}, h("tr", {}, ["Eval", "What it measures", "How", "Runs"].map((t) => h("th", {}, t)))),
-        h("tbody", {}, g.evals.map((e) => h("tr", {}, h("td", { class: "mono" }, e.id), h("td", {}, e.measures), h("td", { class: "small muted" }, e.how), h("td", {}, kind(e))))))),
+        h("tbody", {}, g.evals.filter(inTrack).map((e) => h("tr", {}, h("td", { class: "mono" }, e.id), h("td", {}, e.measures), h("td", { class: "small muted" }, e.how),
+          h("td", {}, kind(e), " ", e.tracks.length === 1 ? h("span", { class: "chip track-" + e.tracks[0] }, g.tracks[e.tracks[0]].name) : null)))))),
     state.current && (state.current.briefs || []).length ? h("div", { class: "panel" }, h("h2", {}, "Scores for this request"),
       h("p", { class: "small muted" }, "The Review phase runs every eval and guardrail on the request's pages."),
       h("button", { class: "secondary", onclick: () => { state.view = null; state.phase = "review"; render(); } }, "Open Review →")) : null);
@@ -813,7 +875,7 @@ function govRoles() {
 function govStyle() {
   const st = state.gov.style;
   const profilesOf = (g) => g.profiles.map((p) => h("span", { class: "chip", style: "margin:1px" }, p));
-  const sorted = Object.entries(st.guides);
+  const sorted = Object.entries(st.guides).filter(([name]) => govTrack() === "all" || state.gov.tracks[govTrack()].style_guide === name);
   const ruleRows = (g) => g.rules.map((r) => h("tr", {},
     h("td", { class: "mono" }, r.id),
     h("td", {}, r.message),
@@ -839,14 +901,16 @@ function govCI() {
   const EFFECT = { required: ["bad", "Required: fails docs-gate"], "fails its workflow": ["warn", "Fails its workflow"],
     "stops automation": ["accent", "Stops the docflow automation"], advisory: ["", "Advisory"], report: ["", "Scheduled report"] };
   const filter = state.ciFilter || "all";
-  const shown = ci.checks.filter((c) => filter === "all" || c.effect === filter);
+  const mine = ci.checks.filter(inTrack);
+  const shown = mine.filter((c) => filter === "all" || c.effect === filter);
+  const counts = {}; mine.forEach((c) => { counts[c.effect] = (counts[c.effect] || 0) + 1; });
   const cats = {};
-  ci.checks.forEach((c) => { cats[c.category] = (cats[c.category] || 0) + 1; });
+  mine.forEach((c) => { cats[c.category] = (cats[c.category] || 0) + 1; });
   return h("div", {},
     h("div", { class: "panel" }, h("h2", {}, "Every validation CI runs"),
-      h("p", { class: "small" }, `Read from .github/workflows: ${ci.checks.length} validation steps across ${ci.workflows} workflows. docs-gate is the single required check: it fails when any of its jobs (${ci.required_jobs.join(", ")}) fails, including the reusable workflows ${ci.called_by_gate.join(", ")}. Make docs-gate required in the branch ruleset to enforce it.`),
+      h("p", { class: "small" }, `Read from .github/workflows: ${mine.length} validation steps${govTrack() === "all" ? "" : " for " + state.gov.tracks[govTrack()].name} across ${ci.workflows} workflows. docs-gate is the single required check: it fails when any of its jobs (${ci.required_jobs.join(", ")}) fails, including the reusable workflows ${ci.called_by_gate.join(", ")}. Make docs-gate required in the branch ruleset to enforce it.`),
       h("div", { class: "row", style: "gap:6px" },
-        [["all", `All (${ci.checks.length})`], ...Object.entries(EFFECT).map(([k, [, label]]) => [k, `${label} (${ci.counts[k] || 0})`])].map(([k, label]) =>
+        [["all", `All (${mine.length})`], ...Object.entries(EFFECT).map(([k, [, label]]) => [k, `${label} (${counts[k] || 0})`])].map(([k, label]) =>
           h("button", { class: "secondary small" + (filter === k ? " active" : ""), onclick: () => { state.ciFilter = k; render(); } }, label))),
       h("div", { class: "row", style: "gap:4px;margin-top:10px" }, Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => h("span", { class: "chip" }, `${k} · ${v}`)))),
     h("div", { class: "panel" },

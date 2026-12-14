@@ -4,6 +4,7 @@
 
 Set values for the current terminal session:
 
+<!-- exec -->
 ```powershell
 $env:SMARTTOUCH_API_V2_TOKEN = "demo-token"
 $env:SMARTTOUCH_API_BASE_URL = "http://127.0.0.1:8090"
@@ -11,6 +12,7 @@ $env:SMARTTOUCH_API_BASE_URL = "http://127.0.0.1:8090"
 
 Read them without printing the token:
 
+<!-- exec: expect="http://127.0.0.1:8090" expect="Token is configured" -->
 ```powershell
 $env:SMARTTOUCH_API_BASE_URL
 if ($env:SMARTTOUCH_API_V2_TOKEN) { "Token is configured" }
