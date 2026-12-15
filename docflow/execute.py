@@ -28,7 +28,8 @@ from .common import PACKAGE_DIR, read_front_matter
 FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>```+|~~~+)\s*(?P<lang>[\w+-]*)[^\n]*$")
 MARK = re.compile(r"^\s*<!--\s*exec\b:?(?P<args>.*?)-->\s*$")
 MARK_ARG = re.compile(r'(?P<key>[\w-]+)(?:=(?:"(?P<q>[^"]*)"|(?P<v>\S+)))?')
-ASSIGNMENT = re.compile(r"^\s*(?:\$[\w:]+\s*=|export\s+\w+=|\w+=\S|[}\])]|\w+\s*=|#|$)")
+ASSIGNMENT = re.compile(r"^\s*(?:\$[\w:]+\s*=|\$[\w:.]+\s*$|(?:echo|Write-Output|Write-Host)\s+\"?\$\{?[\w:.]+\}?\"?\s*$|export\s+\w+=|\w+=\S|[}\])]|\w+\s*=|#|$)")
+NUMBERED = re.compile(r"^\d+[-_]")
 OUTPUT_MARK = re.compile(r"^<<docflow:(\d+):(start|error|end)>>\s?(.*)$")
 
 
@@ -106,13 +107,16 @@ def _only_sets_variables(code: str) -> bool:
     return bool(code.strip()) and all(ASSIGNMENT.match(line) or line.startswith((" ", "\t")) for line in code.splitlines())
 
 
-def select(blocks: list[Block], track: str, cfg: dict | None = None) -> list[Block]:
-    """The blocks to run: marked ones on any track; on the API track also every API call and its setup."""
+def select(blocks: list[Block], track: str, cfg: dict | None = None, api_session: bool | None = None) -> list[Block]:
+    """The blocks to run: marked ones on any track; on the API track also every API call and its setup.
+
+    `api_session` says whether the session this page runs in calls the API anywhere, so a page that
+    only prepares a request body (page 01 of a numbered sequence) still runs its setup blocks."""
     cfg = cfg or config()
     shells = cfg["shells"]
     hosts = cfg["api"]["hosts"]
     chosen = []
-    api_page = track == "api" and any(_calls_api(b.code, hosts) for b in blocks if b.lang in shells)
+    api_page = track == "api" and (api_session if api_session is not None else any(_calls_api(b.code, hosts) for b in blocks if b.lang in shells))
     for block in blocks:
         if block.run is False or block.lang not in shells:
             continue
@@ -212,17 +216,47 @@ def parse_output(stdout: str) -> dict[int, dict]:
     return results
 
 
-def run_page(root: Path, page: str, track: str, cfg: dict | None = None, env: dict | None = None) -> list[BlockResult]:
-    cfg = cfg or config()
+def session_key(page: str, front: dict | None = None) -> str:
+    """Pages that share one shell session, as a reader shares one terminal.
+
+    Front matter `exec-session: <name>` groups pages explicitly. Otherwise numbered pages in one
+    folder (01-prepare.md, 02-submit.md, ...) are one sequence, and any other page runs alone."""
+    named = str((front or {}).get("exec-session") or "").strip()
+    if named:
+        return "session:" + named
+    folder, _, name = page.rpartition("/")
+    return "sequence:" + folder if NUMBERED.match(name) else "page:" + page
+
+
+def _page_blocks(root: Path, page: str) -> list[Block]:
     text = (root / page).read_text(encoding="utf-8")
     try:
         text = reuse.resolve(text, root, "web", page, strict=False)
     except Exception:  # an unresolvable key is the reuse check's job, not this one's
         pass
-    blocks = select(parse_blocks(text), track, cfg)
+    return parse_blocks(text)
+
+
+def run_page(root: Path, page: str, track: str, cfg: dict | None = None, env: dict | None = None) -> list[BlockResult]:
+    return run_session(root, [page], track, cfg, env).get(page, [])
+
+
+def run_session(root: Path, pages: list[str], track: str, cfg: dict | None = None, env: dict | None = None) -> dict[str, list[BlockResult]]:
+    """Run pages in order in one shell session (one per shell family); results per page."""
+    cfg = cfg or config()
+    parsed_pages = [(page, _page_blocks(root, page)) for page in pages]
+    shells, hosts = cfg["shells"], cfg["api"]["hosts"]
+    api_session = track == "api" and any(_calls_api(b.code, hosts) for _, blocks in parsed_pages for b in blocks if b.lang in shells)
+    blocks: list[Block] = []
+    where: dict[int, str] = {}
+    for page, page_blocks in parsed_pages:
+        for b in select(page_blocks, track, cfg, api_session):
+            index = len(blocks) + 1
+            where[index] = page
+            blocks.append(Block(index, b.lang, b.code, b.line, b.run, b.expect, b.expect_fail, b.timeout))
     if not blocks:
-        return []
-    results: list[BlockResult] = []
+        return {}
+    by_page: dict[str, list[BlockResult]] = {}
     for family in ("pwsh", "bash"):
         group = [Block(b.index, b.lang, substitute(b.code, cfg.get("vars") or {}), b.line, b.run, b.expect, b.expect_fail, b.timeout)
                  for b in blocks if _family(b.lang, cfg) == family]
@@ -243,13 +277,15 @@ def run_page(root: Path, page: str, track: str, cfg: dict | None = None, env: di
                                       env={**os.environ, **(env or {})})
                 stdout, timed_out = proc.stdout, False
             except FileNotFoundError:
-                results += [BlockResult(b.line, b.lang, "failed", f"`{command[0]}` is not installed on this machine") for b in group]
+                for b in group:
+                    by_page.setdefault(where[b.index], []).append(BlockResult(b.line, b.lang, "failed", f"`{command[0]}` is not installed on this machine"))
                 continue
             except subprocess.TimeoutExpired as exc:
                 stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
                 timed_out = True
         parsed = parse_output(stdout)
         for b in group:
+            results = by_page.setdefault(where[b.index], [])
             entry = parsed.get(b.index)
             output = "\n".join(entry["output"]).strip() if entry else ""
             if entry is None or (timed_out and not entry["ended"]):
@@ -267,7 +303,7 @@ def run_page(root: Path, page: str, track: str, cfg: dict | None = None, env: di
                 results.append(BlockResult(b.line, b.lang, "failed", "output does not contain " + ", ".join(f"“{e}”" for e in missing), output))
             else:
                 results.append(BlockResult(b.line, b.lang, "passed", "", output))
-    return sorted(results, key=lambda r: r.line)
+    return {page: sorted(results, key=lambda r: r.line) for page, results in by_page.items()}
 
 
 @contextmanager
@@ -314,14 +350,29 @@ def run(root: Path, pages: list[str] | None, track: str = "all", start_services:
         front, _ = read_front_matter(text)
         return tracks.track_for(None, page, front)
 
+    def front_of(page: str) -> dict:
+        path = root / page
+        return read_front_matter(path.read_text(encoding="utf-8"))[0] if path.is_file() else {}
+
     def run_all(selected: list[str]) -> None:
-        for page in selected:
-            t = page_track(page)
-            results = run_page(root, page, t, cfg)
-            if results:
-                report["pages"].append({"page": page, "track": t, "blocks": [vars(r) for r in results]})
-                report["passed"] += sum(r.status == "passed" for r in results)
-                report["failed"] += sum(r.status != "passed" for r in results)
+        # A page in a sequence needs the pages before it (page 02 uses page 01's $body), so a
+        # selected page brings its whole sequence, in navigation order, into one session.
+        keys = {p: session_key(p, front_of(p)) for p in order + [p for p in selected if p not in order]}
+        wanted_keys = {keys[p] for p in selected}
+        sessions: dict[str, list[str]] = {}
+        for page in order + [p for p in selected if p not in order]:
+            if keys.get(page) in wanted_keys and (root / page).is_file() and (page in selected or not keys[page].startswith("page:")):
+                if page not in sessions.setdefault(keys[page], []):
+                    sessions[keys[page]].append(page)
+        for session_pages in sessions.values():
+            t = page_track(session_pages[0])
+            results = run_session(root, session_pages, t, cfg)
+            for page in session_pages:
+                page_results = results.get(page) or []
+                if page_results:
+                    report["pages"].append({"page": page, "track": page_track(page), "blocks": [vars(r) for r in page_results]})
+                    report["passed"] += sum(r.status == "passed" for r in page_results)
+                    report["failed"] += sum(r.status != "passed" for r in page_results)
 
     selected = [p for p in wanted if (root / p).is_file() and (track == "all" or page_track(p) == track)]
     needs_api = any(page_track(p) == "api" for p in selected)

@@ -2,6 +2,7 @@
 
 Run this in the same PowerShell terminal where you created `$body`:
 
+<!-- exec: expect="healthy" -->
 ```powershell
 $headers = @{ Authorization = "Bearer demo-token" }
 
