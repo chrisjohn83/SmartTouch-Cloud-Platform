@@ -143,6 +143,7 @@ def test_suggestions_find_hardcoded_keys_and_copied_snippets(site):
 
 
 def test_mkdocs_hook_resolves_pages_for_the_web_channel(site, monkeypatch):
+    pytest.importorskip("mkdocs")  # installed in CI's docflow-tests job; skip where docs tooling is absent
     from docflow import mkdocs_hook
 
     monkeypatch.setattr(mkdocs_hook, "REPO_ROOT", site)

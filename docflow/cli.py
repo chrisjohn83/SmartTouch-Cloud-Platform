@@ -726,7 +726,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_output() -> None:
+    """Windows pipes default to cp1252, which can't print ✅ or a page's own text; never crash on it."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     args = build_parser().parse_args(argv)
     if getattr(args, "spec", "unset") is None:
         args.spec = ["docs/openapi/v2/*.yaml"]

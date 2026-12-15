@@ -168,7 +168,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install -r docflow/requirements.txt
+      # mkdocs is needed by the content-reuse hook's test (same pins as the build job)
+      - run: pip install -r docflow/requirements.txt mkdocs==1.6.1
       - run: python -m pytest -q docflow/tests
       - name: Golden eval suite (evals and guardrails must behave as labelled)
         run: python -m docflow eval-suite
