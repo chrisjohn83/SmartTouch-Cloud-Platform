@@ -150,8 +150,11 @@ docs-impact: docs/developers/windows-onboarding/first-api-call.md unaffected, on
 A broken example fails that workflow, which is not yet one of docs-gate's required jobs.
 
 - **API track:** every PowerShell or shell block that calls the local V2 API runs, plus the
-  blocks that only set variables for it. Each page runs in one session, so `$headers` set in one
-  block is there for the next. Pages run in navigation order against one fresh instance of the
+  blocks that only set or show variables for it. Blocks run in one session per page, so `$headers`
+  set in one block is there for the next. Numbered pages in one folder (`01-prepare.md`,
+  `02-submit.md`, ...) are a sequence that shares one session, the way a reader keeps one terminal
+  open: page 02 can post the `$body` page 01 built. When a PR changes page 02, pages 01 and 03 run
+  with it. Front matter `exec-session: <name>` groups other pages the same way. Pages run in navigation order against one fresh instance of the
   reference service, so a quickstart that registers a device comes before the one that reads it.
   An HTTP error fails the block.
 - **General track:** only blocks a writer marks run, on a fresh Windows runner.

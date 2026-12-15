@@ -134,10 +134,29 @@ class Api(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         if self.headers.get("Authorization") != "Bearer demo-token":
             self._send(401, {"title": "Unauthorized"})
+        elif self.path.startswith("/v2/services/"):
+            name = self.path.split("/")[3].split("?")[0]
+            self._send(200, {"data": {"name": name}}) if name in Api.created else self._send(404, {"title": "Not Found"})
         elif self.path.startswith("/v2/devices/sensor-001"):
             self._send(200, {"data": {"id": "sensor-001", Api.field: "online"}})
         else:
             self._send(404, {"title": "Not Found"})
+
+    created: set = set()
+
+    def do_POST(self):  # noqa: N802
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"null")
+        except ValueError:
+            body = None
+        if self.headers.get("Authorization") != "Bearer demo-token":
+            self._send(401, {"title": "Unauthorized"})
+        elif not isinstance(body, dict) or "name" not in body:
+            self._send(422, {"title": "Unprocessable Entity"})
+        else:
+            Api.created.add(body["name"])
+            self._send(201, {"data": {"name": body["name"], "status": "healthy"}})
 
     def _send(self, code, body):
         data = json.dumps(body).encode()  # no trailing newline, like the real service
@@ -157,6 +176,7 @@ def stub():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     Api.field = "agent_status"
+    Api.created = set()
     yield f"127.0.0.1:{server.server_address[1]}"
     server.shutdown()
 
@@ -297,3 +317,37 @@ def test_cli_report_survives_a_windows_cp1252_console(tmp_path):
                           capture_output=True, env=env, cwd=tmp_path)
     assert proc.returncode == 0, proc.stderr.decode(errors="replace")
     assert "1 block(s) passed" in proc.stdout.decode("utf-8")
+
+
+SEQUENCE = {
+    "docs/deploy/01-prepare.md": "# Prepare\n\n```bash\nBODY='{\"name\": \"temperature-service\"}'\necho \"$BODY\"\n```\n",
+    "docs/deploy/02-submit.md": "# Submit\n\nRun this in the same terminal.\n\n<!-- exec: expect=\"healthy\" -->\n```bash\n"
+                                "curl -X POST -H \"Authorization: Bearer demo-token\" -H \"Content-Type: application/json\" -d \"$BODY\" http://HOST/v2/services\n```\n",
+    "docs/deploy/03-verify.md": "# Verify\n\n```bash\ncurl -H \"Authorization: Bearer demo-token\" http://HOST/v2/services/temperature-service\n```\n",
+}
+
+
+def test_numbered_pages_share_one_session_like_a_reader_terminal(tmp_path, stub):
+    """Page 02 posts the $BODY page 01 built; without a shared session it was empty (422) and 03 got 404."""
+    for name, text in SEQUENCE.items():
+        _page(tmp_path, text, stub, name)
+    pages = list(SEQUENCE)
+    assert len({execute.session_key(p) for p in pages}) == 1
+    assert execute.session_key("docs/guide/first-api-call.md") == "page:docs/guide/first-api-call.md"
+    assert execute.session_key("docs/a/intro.md", {"exec-session": "tour"}) == execute.session_key("docs/b/x.md", {"exec-session": "tour"})
+    results = execute.run_session(tmp_path, pages, "api", _cfg(stub))
+    assert {p: [r.status for r in rs] for p, rs in results.items()} == {
+        "docs/deploy/01-prepare.md": ["passed"], "docs/deploy/02-submit.md": ["passed"], "docs/deploy/03-verify.md": ["passed"]}
+    alone = execute.run_session(tmp_path, ["docs/deploy/02-submit.md"], "api", _cfg(stub))["docs/deploy/02-submit.md"][0]
+    assert alone.status == "failed" and "422" in alone.message + alone.output
+
+
+def test_selecting_a_later_page_brings_its_sequence(tmp_path, stub, monkeypatch):
+    for name, text in SEQUENCE.items():
+        _page(tmp_path, text, stub, name)
+    cfg = _cfg(stub)
+    monkeypatch.setattr(execute, "config", lambda: cfg)
+    monkeypatch.setattr(execute, "page_order", lambda root: list(SEQUENCE))
+    monkeypatch.setattr(execute.tracks, "track_for", lambda *a, **k: "api")
+    report = execute.run(tmp_path, ["docs/deploy/03-verify.md"], "api")
+    assert [p["page"] for p in report["pages"]] == list(SEQUENCE) and report["failed"] == 0
