@@ -283,3 +283,17 @@ def test_impact_map_pages_exist():
     for entry in data["code_to_docs"]:
         for page in entry["pages"]:
             assert (ROOT / page).is_file(), page
+
+
+def test_cli_report_survives_a_windows_cp1252_console(tmp_path):
+    """Windows runners pipe Python's output as cp1252; the ✅/❌ report must not crash docflow."""
+    import os
+    import sys
+
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/t.md").write_text('# T\n\n<!-- exec: expect="ok" -->\n```bash\necho ok\n```\n', encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONPATH": str(ROOT)}
+    proc = subprocess.run([sys.executable, "-m", "docflow", "--root", str(tmp_path), "exec", "docs/t.md", "--track", "general"],
+                          capture_output=True, env=env, cwd=tmp_path)
+    assert proc.returncode == 0, proc.stderr.decode(errors="replace")
+    assert "1 block(s) passed" in proc.stdout.decode("utf-8")

@@ -164,7 +164,8 @@ def _family(lang: str, cfg: dict) -> str:
 def build_script(blocks: list[Block], family: str, api: bool) -> str:
     out = []
     if family == "pwsh":
-        out += ["$ErrorActionPreference = 'Stop'", "$ProgressPreference = 'SilentlyContinue'"]
+        out += ["$ErrorActionPreference = 'Stop'", "$ProgressPreference = 'SilentlyContinue'",
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8", "$OutputEncoding = [System.Text.Encoding]::UTF8"]
         for b in blocks:
             out += [f"Write-Output '<<docflow:{b.index}:start>>'",
                     "try {", ". {", b.code, "} | Out-String -Width 4096",
@@ -233,17 +234,19 @@ def run_page(root: Path, page: str, track: str, cfg: dict | None = None, env: di
         suffix = ".ps1" if family == "pwsh" else ".sh"
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / f"page{suffix}"
-            script.write_text(build_script(group, family, track == "api"), encoding="utf-8")
+            # PowerShell 5.1 reads a .ps1 without a byte-order mark as the ANSI code page
+            script.write_text(build_script(group, family, track == "api"), encoding="utf-8-sig" if family == "pwsh" else "utf-8")
             limit = sum(b.timeout or cfg.get("timeout", 60) for b in group)
             try:
                 proc = subprocess.run(command + [str(script)], cwd=tmp, capture_output=True, text=True, timeout=limit,
+                                      encoding="utf-8", errors="replace",
                                       env={**os.environ, **(env or {})})
                 stdout, timed_out = proc.stdout, False
             except FileNotFoundError:
                 results += [BlockResult(b.line, b.lang, "failed", f"`{command[0]}` is not installed on this machine") for b in group]
                 continue
             except subprocess.TimeoutExpired as exc:
-                stdout = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+                stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
                 timed_out = True
         parsed = parse_output(stdout)
         for b in group:
