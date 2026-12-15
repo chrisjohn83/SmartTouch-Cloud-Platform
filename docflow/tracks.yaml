@@ -1,0 +1,35 @@
+# docflow tracks: two frameworks on one shared core.
+#
+# Every request, brief, and page belongs to one track. The shared core (requests, Jira
+# stories, RAG coverage, briefs and fact check, content strategy and IA, human gates,
+# guardrails, DITA and reuse, channels, verify, the interface) is the same for both. A
+# track decides which profiles it offers, which style guide applies, which evals score
+# its pages, how docs impact is detected, and how its examples are executed.
+
+tracks:
+  general:
+    name: General docs
+    summary: User, installation, configuration, and deployment guides, troubleshooting, tutorials, and explanations.
+    profiles: [user-guide, installation, configuration, deployment, troubleshooting, tutorial, explanation]
+    style_guide: microsoft
+    evals: [E-STRUCTURE, E-PROCEDURE, E-CLAIMS, E-COVERAGE, E-DITA, E-REUSE, E-STYLE, E-OUTLINE, E-JUDGE, E-IMPACT, E-EXEC]
+    impact: "Code, script, and configuration paths mapped to the pages that describe them (docflow/impact_map.yaml and page front matter `describes:`)."
+    execution: "Procedure blocks that writers mark with an exec comment run in order on a fresh Windows runner, with the expected results checked."
+    ci_categories_excluded: [API contract]
+
+  api:
+    name: API docs
+    summary: API how-to guides, quickstarts, and API reference.
+    profiles: [api-how-to, api-reference]
+    style_guide: google
+    evals: [E-STRUCTURE, E-PROCEDURE, E-CLAIMS, E-COVERAGE, E-CONTRACT, E-DITA, E-REUSE, E-STYLE, E-OUTLINE, E-JUDGE, E-IMPACT, E-EXEC]
+    impact: "OpenAPI operations changed since the merge base (including shared path-level parameters and referenced schemas) mapped to every page that calls or names them."
+    execution: "Every documented call to the local V2 API runs, in page order, against a fresh instance of the reference service, with the expected results checked."
+    ci_categories_excluded: []
+
+# Pages outside a brief: first matching glob wins; otherwise `default`.
+paths:
+  api: ["docs/developers/api-reference/**", "docs/developers/api-playground/**", "docs/api-reference/**", "docs/playground/**", "docs/openapi/**",
+        "docs/developers/windows-onboarding/first-api-call.md",
+        "docs/developers/get-started/windows-device-api/**", "docs/developers/get-started/windows-deployment-api/**"]
+default: general

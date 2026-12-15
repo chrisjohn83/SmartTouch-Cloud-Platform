@@ -71,8 +71,10 @@ ia:
     include: true
     title: Set up local development on Windows
     role: overview
+    dita_type: concept
     sequence: null
     purpose: Orient readers and list the installation guide pages in order.
+    shortdesc: This journey uses native Windows PowerShell.
     outline:
     - What you will install
     - Supported platforms
@@ -108,9 +110,12 @@ ia:
     include: true
     title: Set up Windows API tools
     role: task
+    dita_type: task
     sequence: 1
     purpose: Prepare a native Windows PowerShell environment for the SmartTouch documentation portal and
       runnable V2 API sandbox.
+    shortdesc: Prepare a native Windows PowerShell environment for the SmartTouch documentation portal
+      and runnable V2 API sandbox.
     outline:
     - Prerequisites
     - Steps
@@ -152,8 +157,10 @@ ia:
     include: true
     title: Run the portal and API locally
     role: task
+    dita_type: task
     sequence: 3
     purpose: Run the API and MkDocs in two PowerShell terminals.
+    shortdesc: Run the API and MkDocs in two PowerShell terminals.
     outline:
     - Prerequisites
     - Steps
@@ -193,8 +200,10 @@ ia:
     include: false
     title: Check system requirements
     role: task
+    dita_type: task
     sequence: 4
     purpose: Confirm the machine meets every prerequisite before installing.
+    shortdesc: Confirm the machine meets every prerequisite before installing.
     outline:
     - Supported platforms
     - Prerequisites
@@ -222,8 +231,10 @@ ia:
     include: false
     title: Install the local development tools
     role: task
+    dita_type: task
     sequence: 5
     purpose: Install the pinned version of every component.
+    shortdesc: Install the pinned version of every component.
     outline:
     - Prerequisites
     - Steps
@@ -249,8 +260,10 @@ ia:
     include: false
     title: Configure the local development tools
     role: task
+    dita_type: task
     sequence: 6
     purpose: Apply the minimum configuration needed for a first run.
+    shortdesc: Apply the minimum configuration needed for a first run.
     outline:
     - Prerequisites
     - Steps
@@ -275,8 +288,10 @@ ia:
     include: false
     title: Verify the installation
     role: task
+    dita_type: task
     sequence: 7
     purpose: Prove the installation works end to end with one known-good check.
+    shortdesc: Prove the installation works end to end with one known-good check.
     outline:
     - Prerequisites
     - Steps
@@ -302,8 +317,10 @@ ia:
     include: false
     title: Upgrade the local development tools
     role: task
+    dita_type: task
     sequence: 8
     purpose: Move to a newer pinned version safely.
+    shortdesc: Move to a newer pinned version safely.
     outline:
     - Before you upgrade
     - Steps
@@ -329,8 +346,10 @@ ia:
     include: false
     title: Uninstall the local development tools
     role: task
+    dita_type: task
     sequence: 9
     purpose: Remove every installed component and its configuration.
+    shortdesc: Remove every installed component and its configuration.
     outline:
     - Before you uninstall
     - Steps
@@ -355,8 +374,10 @@ ia:
     include: false
     title: Troubleshoot installation
     role: troubleshooting
+    dita_type: troubleshooting
     sequence: 10
     purpose: Fix the errors readers actually hit during installation.
+    shortdesc: Fix the errors readers actually hit during installation.
     outline:
     - Symptom
     - Cause

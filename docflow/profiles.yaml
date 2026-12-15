@@ -61,6 +61,23 @@ profiles:
       Pin versions in install commands; never use `latest`. After installing, show a
       command that prints the installed version and its expected output.
 
+  configuration:
+    diataxis: how-to
+    steps: true
+    checks: [commands]
+    sections:
+      - {name: Prerequisites, match: "prerequisites|before you begin|requirements", required: true}
+      - {name: Configure, match: "configure|steps?|procedure|set |change |^\\d+\\.", required: true}
+      - {name: Settings, match: "settings?|options?|parameters?|environment variables|reference", required: false}
+      - {name: Verify the configuration, match: "verify|validation|confirm|check the (config|setting)", required: true}
+      - {name: Troubleshooting, match: "troubleshoot|common (errors|problems|issues)", required: false}
+      - {name: Next steps, match: "next steps?|what's next|continue", required: false}
+    guidance: >-
+      For every setting, state its exact name, where it is set (file, environment variable, or
+      UI), its default, the allowed values, what it changes, and whether a restart is needed.
+      Put settings in a table. Never show a real secret; use a placeholder. Show how to confirm
+      the setting took effect.
+
   deployment:
     diataxis: how-to
     steps: true

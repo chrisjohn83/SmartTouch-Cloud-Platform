@@ -13,10 +13,10 @@ from pathlib import Path
 
 import yaml
 
-from . import guardrails, profiles
+from . import guardrails, profiles, style
 from .common import PACKAGE_DIR, Finding
 
-PROMPT_VERSION = "draft_v3"
+PROMPT_VERSION = "draft_v6"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # same model family the release-notes pipeline uses
 
 
@@ -37,6 +37,8 @@ def structure_text(plan: dict | None) -> str:
         if not page.get("include"):
             continue
         lines += ["", f"### {page['path']}", f"- title (H1): {page['title']}", f"- role: {page['role']}",
+                  f"- dita_type: {page.get('dita_type', 'task')}",
+                  f"- shortdesc (first paragraph): {page.get('shortdesc') or page['purpose']}",
                   f"- purpose: {page['purpose']}", "- outline (H2, in order): " + " | ".join(page.get("outline") or []),
                   "- covers: " + ("; ".join(page.get("covers") or []) or "nothing specific"),
                   "- links_to: " + (", ".join(page.get("links_to") or []) or "none"),
@@ -83,11 +85,24 @@ def build_prompt(brief: dict, root: Path, today: str | None = None, plan: dict |
     issues = [f"- {c['description']} → {c.get('resolution', '')}" for c in brief.get("conflicts") or []
               if c["status"] == "resolved" and c["description"].startswith("Existing page issue")]
     public_brief = {k: v for k, v in brief.items() if k not in {"evidence", "provenance", "conflicts"}}
+    from . import reuse
+
+    lib = reuse.library(root)
+    snippets_dir = root / reuse.REUSE_DIR / "snippets"
+    snippet_list = []
+    for path in sorted(snippets_dir.glob("*.md")) if snippets_dir.is_dir() else []:
+        sections = re.findall(r"--8<--\s+\[start:([\w.-]+)\]", path.read_text(encoding="utf-8"))
+        first = reuse.snippet_text(lib, path.name, None).strip().split("\n")[0][:90]
+        snippet_list.append(f"  - {path.name}" + (f" (sections: {', '.join(sections)})" if sections else "") + f": {first}")
     prompt = template.format(
+        reuse_keys="\n".join(f"  - {k} = {v}" for k, v in sorted(lib.keys.items())) or "  (none)",
+        reuse_snippets="\n".join(snippet_list) or "  (none)",
+        reuse_attributes="; ".join(f"{a}: {', '.join(v)}" for a, v in lib.attributes.items()) or "(none)",
         structure=structure_text(plan),
         profile=brief["profile"],
         doc_type=profiles.diataxis(brief),
         profile_guidance=profile.get("guidance", "").strip(),
+        style_guide=style.drafting_guidance(style.guide_for(brief["profile"])).replace("\n", "\n  "),
         sections=", ".join(s["name"] for s in profile.get("sections") or []) or "none required",
         must_cover="\n".join(f"  - {c}" for c in brief.get("must_cover") or []) or "  (none)",
         audience=", ".join(brief["audience"]),

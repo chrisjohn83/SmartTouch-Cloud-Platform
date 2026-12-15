@@ -65,8 +65,10 @@ ia:
     include: true
     title: Test the Device API on Windows
     role: overview
+    dita_type: concept
     sequence: null
     purpose: Orient readers and list the user guide pages in order.
+    shortdesc: Use PowerShell or the V2 API Playground to register and inspect devices in the local sandbox.
     outline:
     - What you can do
     - Before you begin
@@ -97,9 +99,10 @@ ia:
     include: true
     title: Register a test device
     role: task
+    dita_type: task
     sequence: 1
-    purpose: The new device starts with `agent_status` set to `unknown` because the sandbox does not run
-      a physical device agent.
+    purpose: Help the reader register a test device.
+    shortdesc: ''
     outline:
     - Goal
     - Prerequisites
@@ -109,7 +112,6 @@ ia:
     - Next steps
     covers:
     - Register a device with POST /v2/devices and the required id and display_name fields
-    - Explain why a new sandbox device starts with agent_status unknown
     nav:
       status: in-nav
       location:
@@ -133,8 +135,10 @@ ia:
     include: true
     title: Inspect device details
     role: task
+    dita_type: task
     sequence: 2
-    purpose: 'List the available devices:'
+    purpose: Help the reader inspect device details.
+    shortdesc: ''
     outline:
     - Goal
     - Prerequisites
@@ -167,8 +171,10 @@ ia:
     include: true
     title: Verify device agent status
     role: task
+    dita_type: task
     sequence: 3
-    purpose: 'Use the seeded online device for a positive test:'
+    purpose: Help the reader verify device agent status.
+    shortdesc: ''
     outline:
     - Goal
     - Prerequisites
@@ -178,6 +184,7 @@ ia:
     - Next steps
     covers:
     - Check agent status with GET /v2/devices/{device_id}/agent-status
+    - Explain why a new sandbox device starts with agent_status unknown
     nav:
       status: in-nav
       location:

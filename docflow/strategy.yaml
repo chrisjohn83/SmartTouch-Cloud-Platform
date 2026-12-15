@@ -186,6 +186,100 @@ templates:
         - Every acceptance criterion (must_cover) is assigned to a page.
         - No other installation or setup section duplicates this one (merge or redirect if so).
 
+  # --------------------------------------------------------- configuration guide
+  configuration:
+    label: Configuration guide
+    profiles: [configuration]
+    strategy:
+      purpose: >-
+        Help an administrator or developer change how the product behaves, safely and on purpose:
+        what each setting does, where it lives, its default, and how to confirm a change took effect.
+      audience_assumptions:
+        - Administrators and developers who already have a working installation.
+        - They come with a goal ("enable TLS", "change the port"), not to read every setting.
+      reader_questions:
+        - Which setting controls the behaviour I want to change?
+        - Where do I set it (file, environment variable, or UI), and what is the default?
+        - Which values are allowed, and what does each one do?
+        - Do I need to restart anything?
+        - How do I confirm the change worked, and how do I undo it?
+      scope_in:
+        - Task pages for the common configuration goals.
+        - A complete settings reference (one table per configuration source).
+        - Environment variables, configuration files, and precedence between them.
+        - Verifying, backing up, and reverting configuration; configuration troubleshooting.
+      scope_out:
+        - Installing the product (link to the installation guide).
+        - Deploying to shared environments (link to the deployment guide).
+        - Secrets values of any kind; show placeholders only.
+      content_model: >-
+        Goal-based task pages ("Configure TLS") for the common changes, backed by one generated or
+        carefully maintained settings reference. Tasks link to the reference row for every setting
+        they change; the reference links back to the task that uses it.
+      voice_and_style:
+        - Name every setting exactly as it is typed, in code font.
+        - Give defaults and allowed values in a table, never only in prose.
+        - Say when a change needs a restart, in the step that makes the change.
+      reuse:
+        - Keep setting names, defaults, and ports in keys so a release changes them once.
+        - Reuse one snippet for "back up the configuration file" across task pages.
+      success_measures:
+        - Every setting in the product's configuration schema appears in the reference.
+        - Configuration-related support tickets go down.
+        - Readers reach "Verify the configuration" on task pages.
+      maintenance:
+        owner_role: Feature team writer
+        review_cadence: every release
+        triggers: [New, renamed, or removed setting, changed default, new configuration source]
+    ia:
+      nav_section: [Configuration]
+      folder: docs/developers/configuration/{group}
+      file_pattern: "{nn:02d}-{slug}.md"
+      max_nav_depth: 3
+      landing:
+        title: "Configure {product}"
+        outline: [What you can configure, Where configuration lives, Order of precedence, Next steps]
+      page_set:
+        - {slug: configuration-overview, title: How configuration works, role: explanation, required: true,
+           purpose: "Explain the configuration sources and which one wins.",
+           outline: [Configuration sources, Order of precedence, When changes take effect]}
+        - {slug: configure, title: "Configure {product}", role: task, required: true,
+           purpose: "Make the most common configuration change end to end.",
+           outline: [Prerequisites, Steps, Verify the configuration, Troubleshooting]}
+        - {slug: settings-reference, title: Settings reference, role: reference, required: true,
+           purpose: "List every setting with its source, default, allowed values, and effect.",
+           outline: [Configuration file, Environment variables, Command-line options]}
+        - {slug: verify-configuration, title: Verify the configuration, role: task, required: false,
+           purpose: "Confirm which values are active and where they came from.",
+           outline: [Prerequisites, Steps, Confirm the result]}
+        - {slug: back-up-and-restore-configuration, title: Back up and restore the configuration, role: task, required: false,
+           purpose: "Save a known-good configuration and roll back a bad change.",
+           outline: [Prerequisites, Steps, Verify the configuration]}
+        - {slug: troubleshoot-configuration, title: Troubleshoot configuration, role: troubleshooting, required: true,
+           purpose: "Fix the configuration errors readers actually hit.",
+           outline: [Symptom, Cause, Resolution]}
+      task_outline: [Prerequisites, Steps, Verify the configuration, Troubleshooting]
+      metadata_defaults:
+        persona: [administrator, developer]
+        difficulty: intermediate
+        review-cadence: every release
+      naming:
+        - Task titles name the goal ("Configure TLS"), not the setting ("tls_enabled").
+        - The reference is titled "Settings reference" and is the only list of every setting.
+      linking:
+        - Every task links to the reference row for each setting it changes.
+        - The landing page links to the overview, the reference, and troubleshooting.
+    review_checklist:
+      strategy:
+        - The SME confirms the list of settings, defaults, and allowed values.
+        - Secrets are shown only as placeholders.
+        - The plan says which settings need a restart.
+      ia:
+        - Tasks are organised by reader goal, with the full list of settings in the reference.
+        - The order of precedence between configuration sources is explained once.
+        - Every acceptance criterion (must_cover) is assigned to a page.
+        - No other page duplicates the settings reference (link to it instead).
+
   # ----------------------------------------------------------- deployment guide
   deployment:
     label: Deployment guide

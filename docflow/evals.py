@@ -9,6 +9,10 @@ eval is accurate enough, promote it into guardrails.yaml, where it can block.
   E-CLAIMS     new commands, inline terms, versions, and ports are supported by evidence
   E-COVERAGE   every `must_cover` acceptance criterion appears on the pages
   E-CONTRACT   API examples match the OpenAPI contract (API profiles)
+  E-DITA       DITA-aligned Markdown: short description, element order, one-action steps
+  E-REUSE      hard-coded values that are keys, and copies of snippet text
+  E-STYLE      style guide: Microsoft Writing Style Guide for guides, Google developer
+               documentation style guide for API docs (styleguides.yaml), on changed lines
   E-OUTLINE    pages follow the approved IA plan: title, H2 outline in order, links, metadata
   E-JUDGE      optional LLM rubric score (accuracy, completeness, task focus, clarity, safety)
 """
@@ -20,7 +24,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import guardrails, profiles
+from . import dita, guardrails, profiles, reuse, style
 from .commands import extract as extract_commands
 from .common import PACKAGE_DIR, Finding, read_front_matter
 from .examples import check_page as check_api_examples
@@ -280,6 +284,47 @@ def eval_outline(plan: dict | None, pages: dict[str, str]) -> EvalResult:
     return EvalResult("E-OUTLINE", sum(scores) / len(scores) if scores else None, findings)
 
 
+def eval_dita(brief: dict, pages: dict[str, str], plan: dict | None = None) -> EvalResult:
+    """Score each page as a DITA topic. The topic type comes from the approved plan, else the profile."""
+    planned = {p["path"]: p for p in (plan or {}).get("ia", {}).get("pages", []) if p.get("include")}
+    roles = {p["path"]: p.get("role") or ("overview" if p["path"].endswith("/index.md") else "task") for p in brief["pages"]}
+    findings, scores = [], []
+    for path, text in pages.items():
+        dita_type = (planned.get(path) or {}).get("dita_type") or dita.topic_type(brief["profile"], roles.get(path))
+        found, score = dita.check(path, text, dita_type)
+        findings += found
+        scores.append(score)
+    return EvalResult("E-DITA", sum(scores) / len(scores) if scores else None, findings)
+
+
+def eval_reuse(root: Path, pages: dict[str, str], previous: dict[str, str | None]) -> EvalResult:
+    findings, total, flagged = [], 0, 0
+    for path, text in pages.items():
+        changed = guardrails.changed_line_numbers(previous.get(path), text)
+        total += len(changed)
+        for line, advice in reuse.suggestions(text, root, changed):
+            flagged += 1
+            findings.append(Finding("info", advice, f"{path}:{line}", rule="E-REUSE"))
+    score = None if total == 0 else max(0.0, 1 - flagged / max(total, 1) * 5)
+    return EvalResult("E-REUSE", score, findings, note="" if total else "no changed lines")
+
+
+def eval_style(brief: dict, pages: dict[str, str], previous: dict[str, str | None]) -> EvalResult:
+    """Style-guide rules on added or changed lines; the guide comes from the brief's profile."""
+    findings: list[Finding] = []
+    lines = 0
+    used = set()
+    for path, text in pages.items():
+        front, _ = read_front_matter(text)
+        guide = style.guide_for(brief.get("profile"), path, front)
+        used.add(style.guides()[guide]["name"])
+        found, counted = style.check_text(text, guide, path=path, only_lines=guardrails.changed_line_numbers(previous.get(path), text))
+        findings += found
+        lines += counted
+    note = "; ".join(sorted(used)) if lines else "no changed prose lines"
+    return EvalResult("E-STYLE", style.score(findings, lines), style.cap(findings), note=note)
+
+
 def eval_judge(brief: dict, pages: dict[str, str], support: str, completion: str | None = None, model: str | None = None) -> EvalResult:
     """LLM rubric. The prompt passes the input guardrails; the reply must be valid JSON."""
     from .draft import DEFAULT_MODEL, _parse, call_model  # lazy: avoids a cycle and the SDK when unused
@@ -328,6 +373,9 @@ def run(brief: dict, root: Path, base_ref: str | None = None, *, judge: bool = F
         eval_coverage(brief, pages),
         eval_contract(brief, root, pages),
         eval_outline(_approved_plan(brief, root), pages),
+        eval_dita(brief, pages, _approved_plan(brief, root)),
+        eval_reuse(root, pages, previous),
+        eval_style(brief, pages, previous),
     ]
     if judge:
         results.append(eval_judge(brief, pages, support, completion=judge_completion))
@@ -355,5 +403,5 @@ def render(brief: dict, results: list[EvalResult]) -> str:
 def to_json(brief: dict, results: list[EvalResult]) -> dict:
     return {"brief": brief["id"], "profile": brief["profile"], "evals": [
         {"id": r.eval_id, "score": r.score, "note": r.note,
-         "findings": [{"level": f.level, "message": f.message, "where": f.where} for f in r.findings]}
+         "findings": [{"level": f.level, "message": f.message, "where": f.where, "rule": f.rule} for f in r.findings]}
         for r in results]}

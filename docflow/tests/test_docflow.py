@@ -481,6 +481,111 @@ def test_repository_plans_match_their_briefs():
         assert errors(found) == [], path.name
 
 
+# --- DITA-aligned Markdown ---------------------------------------------------
+
+DITA_TASK = """---
+id: register-device
+---
+# Register a device
+
+Register a test device so you can inspect it.
+
+## Prerequisites
+
+- The local API is running.
+
+## Steps
+
+1. Open a PowerShell terminal.
+2. In PowerShell, run the request:
+
+    ```powershell
+    Invoke-RestMethod -Uri "http://127.0.0.1:8090/v2/devices"
+    ```
+
+3. Copy the device ID.
+
+## Verify the result
+
+The device is listed.
+"""
+
+
+def test_dita_parse_finds_title_shortdesc_sections_and_steps():
+    from docflow import dita
+    topic = dita.parse(DITA_TASK)
+    assert topic.title == "Register a device"
+    assert topic.shortdesc == "Register a test device so you can inspect it."
+    assert [s.heading for s in topic.sections] == ["Prerequisites", "Steps", "Verify the result"]
+    steps, lists, breakers = dita.parse_steps(topic.sections[1].lines)
+    assert [s.text for s in steps][1] == "In PowerShell, run the request:"
+    assert lists == 1 and breakers == []
+    findings, score = dita.check("p.md", DITA_TASK, "task")
+    assert findings == [] and score == 1.0
+
+
+def test_dita_rank_allows_context_before_prereq_but_not_after_steps():
+    from docflow import dita
+    good = DITA_TASK.replace("## Prerequisites", "## Goal\n\nOne device.\n\n## Prerequisites")
+    assert dita.check("p.md", good, "task")[0] == []
+    bad = DITA_TASK + "\n## Prerequisites\n\nAgain.\n"
+    assert any("out of DITA order" in f.message for f in dita.check("p.md", bad, "task")[0])
+
+
+def test_dita_unmapped_sections_get_specific_advice():
+    from docflow import dita
+    text = "# Roll back\n\nReturn to the last good version.\n\n## Method 1: fast rollback\n\n1. Run it.\n"
+    messages = " ".join(f.message for f in dita.check("p.md", text, "task")[0])
+    assert "alternative methods belong in separate task topics" in messages
+
+
+def test_plan_pages_carry_dita_type_and_shortdesc(repo):
+    from docflow import plan as plans
+    data = plans.generate(install_brief(repo), repo)
+    by_title = {p["title"]: p for p in data["ia"]["pages"]}
+    assert by_title["Set up"]["dita_type"] == "concept"
+    assert by_title["Set up the tools"]["dita_type"] == "task"
+    assert by_title["Troubleshoot installation"]["dita_type"] == "troubleshooting"
+    assert by_title["Set up the tools"]["shortdesc"] == "Prepare PowerShell for local development."
+    bad = data["ia"]["pages"][1]
+    bad["outline"] = ["Steps", "Prerequisites"]
+    assert any("out of DITA task order" in f.message for f in plans.validate(data, install_brief(repo), repo))
+
+
+def test_ditamap_is_well_formed_and_nests_tasks_under_the_landing_page(repo):
+    import xml.dom.minidom
+    from docflow import dita, plan as plans
+    data = plans.generate(install_brief(repo), repo)
+    for page in data["ia"]["pages"]:
+        if page["title"] in ("Verify the installation", "Troubleshoot installation"):
+            page["include"] = True
+    plans.fill_missing_links(data)
+    tools = next(p for p in data["ia"]["pages"] if p["title"] == "Set up the tools")
+    tools["links_to"].append(next(p["path"] for p in data["ia"]["pages"] if p["title"] == "Troubleshoot installation"))
+    text = dita.ditamap(data)
+    doc = xml.dom.minidom.parseString(text.encode("utf-8"))
+    root = doc.documentElement
+    assert root.tagName == "map" and root.getAttribute("id") == "docs-8"
+    landing = [n for n in root.getElementsByTagName("topicref") if n.parentNode is root][0]
+    assert landing.getAttribute("href") == "../docs/setup/index.md" and landing.getAttribute("format") == "mdita"
+    children = [n.getAttribute("keys") for n in landing.getElementsByTagName("topicref")]
+    assert children[:2] == ["set-up-tools", "verify-installation"]
+    relcells = [c.getElementsByTagName("topicref")[0].getAttribute("keys") for c in root.getElementsByTagName("relcell")]
+    assert {"set-up-tools", "troubleshoot-installation"} <= set(relcells)
+
+
+def test_scaffold_writes_dita_shaped_skeletons(repo):
+    from docflow import plan as plans
+    data = plans.generate(install_brief(repo), repo)
+    new = next(p for p in data["ia"]["pages"] if p["title"] == "Install the tools")
+    new["include"] = True
+    plans.scaffold(data, repo, today="2026-12-11")
+    text = (repo / new["path"]).read_text()
+    assert "id: install" in text
+    assert "# Install the tools\n\nInstall the pinned version of every component." in text
+    assert "1. <!-- docflow: one action per step" in text
+
+
 # --- state machine ----------------------------------------------------------
 
 def test_transitions_respect_human_gates_and_order():

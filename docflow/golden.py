@@ -39,10 +39,16 @@ def _case_rules(case: dict) -> set[str]:
     support = "\n".join(case.get("evidence") or [])
     found = guardrails.check_page(page, new, old, stage=case.get("stage", "draft"), profile=case["profile"], support=support)
     pages, previous = {page: new}, {page: old}
+    if case.get("dita_type"):
+        brief["pages"] = [{"path": page, "action": "update", "role": {"concept": "explanation", "troubleshooting": "troubleshooting"}.get(case["dita_type"], "task")}]
+    plan = {"ia": {"pages": [{"path": page, "include": True, "dita_type": case["dita_type"]}]}} if case.get("dita_type") else None
     for result in (evals.eval_structure(brief, pages), evals.eval_procedure(brief, pages),
-                   evals.eval_claims(brief, Path("."), pages, previous, support), evals.eval_coverage(brief, pages)):
+                   evals.eval_claims(brief, Path("."), pages, previous, support), evals.eval_coverage(brief, pages),
+                   evals.eval_dita(brief, pages, plan), evals.eval_reuse(Path("."), pages, previous),
+                   evals.eval_style(brief, pages, previous)):
         found += result.findings
-    return {f.rule for f in found if f.rule and f.level != "info"}  # info is a hint, not a finding
+    hints = set(case.get("count_info") or [])  # rules whose info-level findings count for this case
+    return {f.rule for f in found if f.rule and (f.level != "info" or f.rule in hints)}  # info is otherwise a hint
 
 
 def run_suite(path: Path | None = None) -> tuple[str, bool]:

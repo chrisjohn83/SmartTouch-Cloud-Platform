@@ -9,6 +9,9 @@ from pathlib import Path
 
 from . import brief as briefs
 from . import draft, evals, evidence, examples, golden, guardrails, maintain, verify
+from . import channels as channel_out
+from . import dita as dita_rules
+from . import execute, impact, reuse, style
 from . import plan as plans
 from .common import Finding, changed_files, has_errors, read_front_matter, render_findings, write_step_summary
 from .jira import Jira, JiraError
@@ -118,6 +121,10 @@ def cmd_plan(args) -> int:
         if args.out:
             Path(args.out).write_text(view, encoding="utf-8")
         return 0
+    if args.plan_cmd == "map":
+        map_file = plans.write_map(data, root)
+        print(f"wrote {map_file.relative_to(root).as_posix()}")
+        return 0
     if args.plan_cmd == "validate":
         _emit(f"Strategy and IA plan {rel}", findings, args.out)
         return 1 if has_errors(findings) else 0
@@ -131,10 +138,12 @@ def cmd_plan(args) -> int:
         plans.fill_missing_links(data)
         plans.save(path, data)
         created = plans.scaffold(data, root)
+        map_file = plans.write_map(data, root)
         snippet = plans.nav_snippet(data)
         summary = ("### Drafting started from the approved plan\n\n"
                    + (f"Created skeleton pages: {', '.join(f'`{c}`' for c in created)}\n\n" if created else "")
-                   + f"Brief `{brief_file.relative_to(root).as_posix()}` now lists {len(brief['pages'])} page(s).\n\n"
+                   + f"Brief `{brief_file.relative_to(root).as_posix()}` now lists {len(brief['pages'])} page(s). "
+                   + f"DITA map: `{map_file.relative_to(root).as_posix()}`.\n\n"
                    + "Add these entries to `mkdocs.yml` nav (docflow does not edit it):\n\n```yaml\n" + snippet + "```\n")
         print(summary)
         write_step_summary(summary)
@@ -276,6 +285,222 @@ def cmd_guard(args) -> int:
     return 1 if has_errors(findings) else 0
 
 
+def _guess_dita_type(root: Path, page: str, linked: dict[str, dict]) -> str:
+    """Topic type from a linked brief's profile, front matter `dita-type`, or the page's shape."""
+    meta, body = read_front_matter((root / page).read_text(encoding="utf-8"))
+    if meta.get("dita-type") in dita_rules.config()["types"]:
+        return str(meta["dita-type"])
+    if page in linked:
+        role = next((p.get("role") for p in linked[page]["pages"] if p["path"] == page), None)
+        return dita_rules.topic_type(linked[page]["profile"], role or ("overview" if page.endswith("/index.md") else "task"))
+    if page.endswith("/index.md") or "api-reference" in page:
+        return "concept" if page.endswith("/index.md") else "reference"
+    if "troubleshoot" in page:
+        return "troubleshooting"
+    topic = dita_rules.parse(read_front_matter((root / page).read_text(encoding="utf-8"))[1])
+    has_steps = bool(dita_rules.parse_steps([r for sec in topic.sections for r in sec.lines])[0]) or bool(topic.step_headings)
+    return "task" if has_steps else "concept"
+
+
+def cmd_dita(args) -> int:
+    """Advisory DITA-aligned Markdown check for any pages (no brief needed)."""
+    root = _root(args)
+    if args.files:
+        pages = args.files
+    elif args.changed_from:
+        pages = [f for f in changed_files(args.changed_from, root) if f.startswith("docs/") and f.endswith(".md")]
+    else:
+        pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]
+    linked = {}
+    for path in briefs.find_briefs(root):
+        try:
+            data = briefs.load(path)
+        except Exception:
+            continue
+        for page in data.get("pages") or []:
+            linked[page["path"]] = data
+    rows, findings = [], []
+    for page in pages:
+        if not (root / page).is_file():
+            continue
+        dita_type = _guess_dita_type(root, page, linked)
+        found, score = dita_rules.check(page, (root / page).read_text(encoding="utf-8"), dita_type)
+        rows.append((score, page, dita_type, len(found)))
+        findings += found
+    rows.sort()
+    average = sum(r[0] for r in rows) / len(rows) if rows else 1.0
+    table = [f"### DITA-aligned Markdown ({len(rows)} page(s), average {average:.0%}, advisory)", "",
+             "| Page | Topic type | Score | Findings |", "|---|---|---|---|"]
+    table += [f"| `{p}` | {t} | {s:.0%} | {n} |" for s, p, t, n in rows[: args.limit]]
+    if len(rows) > args.limit:
+        table.append(f"| … {len(rows) - args.limit} more | | | |")
+    markdown = "\n".join(table) + "\n\n" + "\n".join(f.line() for f in findings[: args.limit * 4]) + "\n"
+    print(markdown)
+    write_step_summary(markdown)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(markdown)
+    return 0  # advisory
+
+
+def cmd_impact(args) -> int:
+    """Docs impact: pages to review for what this PR changed (API operations and mapped code paths)."""
+    import json as _json
+    import os
+
+    root = _root(args)
+    since = impact.merge_base(root, args.base) if not args.no_merge_base else args.base
+    body = os.environ.get("DOCFLOW_PR_BODY", "")
+    if args.pr_body_file:
+        body = Path(args.pr_body_file).read_text(encoding="utf-8")
+    report = impact.analyse(root, since, None if args.working_tree else "HEAD", body)
+    text = impact.markdown(report)
+    print(text)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(_json.dumps(report, indent=2), encoding="utf-8")
+    need = [p for p in report["pages"] if p["status"] == "needs review"]
+    for p in need:  # GitHub annotations on the PR's Files tab
+        print(f"::warning file={p['page']}::Docs impact: {p['reasons'][0]}")
+    return 1 if (args.strict and need) else 0
+
+
+def cmd_exec(args) -> int:
+    """Run documented examples: API calls against a fresh reference service, and <!-- exec --> blocks."""
+    import json as _json
+
+    root = _root(args)
+    pages = None
+    if args.files:
+        pages = list(args.files)
+    elif args.changed_from or args.impacted_from:
+        base = args.changed_from or args.impacted_from
+        since = impact.merge_base(root, base)
+        pages = [f for f in impact.changed_paths(root, since) if f.startswith("docs/") and f.endswith(".md")]
+        if args.impacted_from:
+            pages += [p["page"] for p in impact.analyse(root, since)["pages"]]
+        pages = sorted(set(pages))
+    report = execute.run(root, pages, args.track, start_services=args.start_services, install=args.install)
+    text = execute.markdown(report)
+    print(text)
+    for page in report["pages"]:
+        for block in page["blocks"]:
+            if block["status"] != "passed":
+                print(f"::error file={page['page']},line={block['line']}::Example failed: {block['message']}")
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(text)
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(_json.dumps(report, indent=2), encoding="utf-8")
+    return 1 if report["failed"] else 0
+
+
+def cmd_style(args) -> int:
+    """Advisory: style-guide check (Microsoft for guides, Google for API docs) on whole pages."""
+    root = _root(args)
+    if args.files:
+        pages = args.files
+    elif args.changed_from:
+        pages = [f for f in changed_files(args.changed_from, root) if f.startswith("docs/") and f.endswith(".md")]
+    else:
+        pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]
+    report = style.check_files(root, pages, profile=args.profile)
+    lines = ["### Style guide check (advisory)", "", "| Page | Guide | Score | Warnings | Suggestions |", "|---|---|---|---|---|"]
+    rows = sorted(report.items(), key=lambda kv: (kv[1]["score"] if kv[1]["score"] is not None else 1))
+    for page, r in rows[: args.limit]:
+        warn = sum(1 for f in r["findings"] if f.level == "warning")
+        lines.append(f"| `{page}` | {style.guides()[r['guide']]['name']} | {'n/a' if r['score'] is None else format(r['score'], '.0%')} | {warn} | {len(r['findings']) - warn} |")
+    lines.append("")
+    for page, r in rows[: args.limit]:
+        lines += [f.line() for f in style.cap([f for f in r["findings"] if f.level == "warning" or args.suggestions])]
+    markdown = "\n".join(lines) + "\n"
+    print(markdown)
+    if args.out:
+        with open(args.out, "a", encoding="utf-8") as handle:
+            handle.write(markdown)
+    return 0  # advisory
+
+
+def cmd_reuse_check(args) -> int:
+    """Blocking: unknown keys, missing snippets or sections, bad conditions, bad channels."""
+    root = _root(args)
+    if args.files:
+        pages = args.files
+    elif args.changed_from:
+        changed = changed_files(args.changed_from, root)
+        if any(f.startswith(reuse.REUSE_DIR + "/") for f in changed):
+            pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]  # library changed: check all
+        else:
+            pages = [f for f in changed if f.startswith("docs/") and f.endswith(".md")]
+    else:
+        pages = [p.relative_to(root).as_posix() for p in maintain.published_pages(root)]
+    findings = [Finding("error", p.message, p.where, rule="REUSE") for p in reuse.check_library(root)]
+    for page in pages:
+        if (root / page).is_file() and not page.startswith(reuse.REUSE_DIR + "/"):
+            findings += [Finding("error", p.message, p.where, rule="REUSE")
+                         for p in reuse.check_text((root / page).read_text(encoding="utf-8"), root, page)]
+    _emit(f"Content reuse ({len(pages)} page(s))", findings, args.out)
+    return 1 if has_errors(findings) else 0
+
+
+def cmd_channels(args) -> int:
+    lib = reuse.library(_root(args))
+    print("| Channel | Output | Excludes | Key overrides | Description |\n|---|---|---|---|---|")
+    for name, cfg in lib.channels.items():
+        excl = "; ".join(f"{a}={','.join(v)}" for a, v in (cfg.get("exclude") or {}).items()) or "nothing"
+        keys = ", ".join(reuse._flatten(cfg.get("keys") or {})) or "none"
+        out = {"pdf": "PDF (DITA-OT)", "html5": "HTML5 (DITA-OT)"}.get(cfg.get("format"), "Markdown" if name != "web" else "MkDocs site")
+        print(f"| {name} | {out} | {excl} | {keys} | {cfg.get('description', '')} |")
+    return 0
+
+
+def cmd_export(args) -> int:
+    root = _root(args)
+    try:
+        result = channel_out.export(root, args.channel, Path(args.out) if args.out else None)
+    except reuse.ReuseError as error:
+        print(f"export failed: {error}", file=sys.stderr)
+        return 1
+    rel = result.out.relative_to(root) if result.out.is_relative_to(root) else result.out
+    lines = [f"### Channel `{args.channel}` exported", "", f"- {result.pages} page(s) to `{rel}`"]
+    if result.format:
+        lines += [f"- Maps: {', '.join(f'`{m}`' for m in result.maps)}", f"- Filter: `{result.ditaval}`"]
+        notes: dict[str, set[str]] = {}
+        for note in result.report:
+            page, _, message = note.partition(": ")
+            notes.setdefault(message.split(";")[0].split(":")[0], set()).add(page)
+        lines += [f"- {len(pages)} page(s): {kind}" for kind, pages in sorted(notes.items())]
+    if args.build and result.format:
+        code, output = channel_out.build(result, args.map, Path(args.dest) if args.dest else None)
+        problems = [l for l in output.splitlines() if "Error" in l or "[DOT" in l and ("E]" in l or "F]" in l)]
+        lines += ["", f"DITA-OT {result.format} build {'succeeded' if code == 0 else 'FAILED'}"] + [f"    {p}" for p in problems[:20]]
+        markdown = "\n".join(lines) + "\n"
+        print(markdown)
+        write_step_summary(markdown)
+        return code
+    markdown = "\n".join(lines) + "\n"
+    print(markdown)
+    write_step_summary(markdown)
+    return 0
+
+
+def cmd_ui(args) -> int:
+    """Start the docflow interface for this repository."""
+    try:
+        import uvicorn
+    except ImportError:
+        print("The interface needs FastAPI and uvicorn: pip install -r docflow/requirements.txt", file=sys.stderr)
+        return 1
+    os.environ["DOCFLOW_ROOT"] = str(_root(args))
+    print(f"docflow interface: http://{args.host}:{args.port}  (repository {_root(args)})")
+    uvicorn.run("docflow.ui.app:app", host=args.host, port=args.port, reload=args.reload)
+    return 0
+
+
 def cmd_eval_suite(args) -> int:
     report, ok = golden.run_suite()
     print(report)
@@ -385,7 +610,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = plan_p.add_parser("validate", help="check the plan; --require-approved before drafting")
     p.add_argument("key"); p.add_argument("--require-approved", action="store_true"); p.add_argument("--out")
     p.set_defaults(func=cmd_plan)
-    p = plan_p.add_parser("start", help="after approval: sync the brief, scaffold new pages, print nav entries")
+    p = plan_p.add_parser("map", help="write maps/<KEY>.ditamap from the plan (DITA map of the page set)")
+    p.add_argument("key")
+    p.set_defaults(func=cmd_plan)
+    p = plan_p.add_parser("start", help="after approval: sync the brief, scaffold new pages, write the DITA map, print nav entries")
     p.add_argument("key"); p.add_argument("--out")
     p.set_defaults(func=cmd_plan)
 
@@ -411,6 +639,57 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("guard", help="guardrails on changed lines; fails on blocking rules")
     p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
     p.set_defaults(func=cmd_guard)
+
+    p = sub.add_parser("dita", help="advisory DITA-aligned Markdown check for any pages")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.add_argument("--limit", type=int, default=40, help="rows and findings to show")
+    p.set_defaults(func=cmd_dita)
+
+    p = sub.add_parser("impact", help="docs impact: pages to review for what this PR changed (API operations, code paths)")
+    p.add_argument("--base", default="origin/main", help="the branch the PR merges into; compared from its merge base")
+    p.add_argument("--no-merge-base", action="store_true", help="compare with --base itself, not the merge base")
+    p.add_argument("--working-tree", action="store_true", help="include uncommitted changes")
+    p.add_argument("--pr-body-file", help="file with the PR description (else $DOCFLOW_PR_BODY), for docs-impact: lines")
+    p.add_argument("--out"); p.add_argument("--json")
+    p.add_argument("--strict", action="store_true", help="exit 1 while any page needs review")
+    p.set_defaults(func=cmd_impact)
+
+    p = sub.add_parser("exec", help="run documented examples and check what the page promises")
+    p.add_argument("files", nargs="*")
+    p.add_argument("--track", choices=["api", "general", "all"], default="all")
+    p.add_argument("--changed-from", help="only pages this PR changed (from the merge base with this ref)")
+    p.add_argument("--impacted-from", help="pages this PR changed plus pages its docs impact flags")
+    p.add_argument("--start-services", action="store_true", help="start a fresh reference API for API pages")
+    p.add_argument("--install", action="store_true", help="install the service's requirements first")
+    p.add_argument("--out"); p.add_argument("--json")
+    p.set_defaults(func=cmd_exec)
+
+    p = sub.add_parser("style", help="advisory style-guide check: Microsoft for guides, Google for API docs")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.add_argument("--profile", help="force the guide for this profile instead of each page's folder")
+    p.add_argument("--suggestions", action="store_true", help="also list suggestions (contractions, passive voice)")
+    p.add_argument("--limit", type=int, default=40, help="pages to show")
+    p.set_defaults(func=cmd_style)
+
+    reuse_p = sub.add_parser("reuse", help="content reuse: keys, snippets, conditions").add_subparsers(dest="reuse_cmd", required=True)
+    p = reuse_p.add_parser("check", help="blocking check of keys, snippets, conditions, and channels")
+    p.add_argument("files", nargs="*"); p.add_argument("--changed-from"); p.add_argument("--out")
+    p.set_defaults(func=cmd_reuse_check)
+
+    p = sub.add_parser("channels", help="list output channels from docs/_reuse/channels.yml")
+    p.set_defaults(func=cmd_channels)
+
+    p = sub.add_parser("export", help="export one channel: resolved Markdown (web, rag) or DITA XML (pdf, html5, custom)")
+    p.add_argument("--channel", required=True); p.add_argument("--out")
+    p.add_argument("--build", action="store_true", help="also run DITA-OT (needs DITA_HOME or `dita` on PATH)")
+    p.add_argument("--map", default="site.ditamap", help="map to build (site.ditamap or <KEY>.ditamap)")
+    p.add_argument("--dest", help="DITA-OT output folder (default build/output/<channel>)")
+    p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("ui", help="start the docflow interface (guided phases for PMs, writers, and SMEs)")
+    p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=8100)
+    p.add_argument("--reload", action="store_true", help="reload on code changes (development)")
+    p.set_defaults(func=cmd_ui)
 
     p = sub.add_parser("eval-suite", help="run the golden cases that test the evals and guardrails")
     p.set_defaults(func=cmd_eval_suite)

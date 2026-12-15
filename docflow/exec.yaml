@@ -1,0 +1,49 @@
+# Executable examples (digest pick #2): `docflow exec` runs documented code blocks and checks
+# what the page promises.
+#
+# Which blocks run
+#   API track:     every PowerShell or shell block that calls one of the `api.hosts`, plus
+#                  blocks that only set variables (such as $headers), runs automatically.
+#   General track: only blocks a writer marks with an HTML comment on the line before them.
+#   Either track:  <!-- exec -->              run this block
+#                  <!-- exec: skip -->        never run this block
+#                  <!-- exec: expect="sensor-001" expect="online" -->   output must contain each
+#                  <!-- exec: expect-fail -->                           the block must fail
+#                  <!-- exec: timeout=120 -->
+#   Marks are HTML comments, so readers never see them. Blocks in a page run in order, in
+#   one shell per page, so a variable set in one block is there for the next.
+#
+# Placeholders such as API_TOKEN or DEVICE_ID (Google style) and reuse keys are replaced
+# before running: keys by the web channel, placeholders by `vars` below.
+
+vars:
+  API_TOKEN: demo-token
+  DEVICE_ID: sensor-001
+  BASE_URL: http://127.0.0.1:8090
+
+api:
+  hosts: ["127.0.0.1:8090", "localhost:8090"]
+  service: v2-api
+  runner: ubuntu-latest
+
+general:
+  runner: windows-latest   # the guides are written for Windows; each CI run gets a fresh VM
+
+services:
+  v2-api:
+    install: python -m pip install -r services/platform-api-v2/requirements.txt
+    start: python -m uvicorn app.main:app --host 127.0.0.1 --port 8090
+    cwd: services/platform-api-v2
+    env: {SMARTTOUCH_API_V2_TOKEN: demo-token}
+    health: http://127.0.0.1:8090/health
+
+shells:
+  powershell: [pwsh, -NoLogo, -NoProfile, -NonInteractive, -File]
+  pwsh: [pwsh, -NoLogo, -NoProfile, -NonInteractive, -File]
+  ps1: [pwsh, -NoLogo, -NoProfile, -NonInteractive, -File]
+  bash: [bash]
+  sh: [bash]
+  shell: [bash]
+  console: [bash]
+
+timeout: 60   # seconds per block unless the block says otherwise

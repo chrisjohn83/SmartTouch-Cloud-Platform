@@ -39,7 +39,7 @@ jobs:
         run: |
           markdownlint docs/**/*.md README.md --config .markdownlint.json
 
-      - name: Vale Spell Check
+      - name: Vale style check (Microsoft for guides, Google for API docs)
         continue-on-error: true
         uses: errata-ai/vale-action@reviewdog
         with:

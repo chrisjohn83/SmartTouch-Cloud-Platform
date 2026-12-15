@@ -1,0 +1,63 @@
+# Docs impact map (digest pick #1): which pages to review when a pull request changes
+# something they describe. `docflow impact` reads it on every PR.
+#
+# API track:     OpenAPI operations that changed since the merge base are matched to every
+#                page that calls them (PowerShell or curl examples) or names their path or
+#                operationId. Nothing to maintain here except the spec globs.
+# General track: code, script, and configuration paths are matched to the pages below, and
+#                to any page whose front matter lists them under `describes:`, for example
+#                `describes: ["services/platform-api-v2/app/security.py"]`.
+#
+# A flagged page passes when the PR also changes it, or when the PR description records
+# why it still applies, one line per page (or `all`):
+#     docs-impact: docs/developers/windows-onboarding/first-api-call.md unaffected, only a log message changed
+
+openapi: ["docs/openapi/v2/*.yaml", "docs/openapi/v1/*.yaml"]
+
+code_to_docs:
+  - why: Bearer-token authentication and the SMARTTOUCH_API_V2_TOKEN variable
+    paths: ["services/platform-api-v2/app/security.py"]
+    pages:
+      - docs/developers/windows-onboarding/authentication.md
+      - docs/developers/windows-onboarding/common-errors.md
+      - docs/developers/windows-secrets-config/environment-configuration.md
+      - docs/developers/windows-secrets-config/manage-secrets.md
+
+  - why: Seed data that quickstarts show as expected output (sensor-001, sensor-002)
+    paths: ["services/platform-api-v2/app/store.py"]
+    pages:
+      - docs/developers/windows-onboarding/first-api-call.md
+      - docs/developers/get-started/windows-device-api/02-inspect-device.md
+      - docs/developers/get-started/windows-device-api/03-verify-agent-status.md
+
+  - why: How the reference service is installed and started locally
+    paths: ["services/platform-api-v2/requirements.txt", "services/platform-api-v2/Dockerfile", "services/platform-api-v2/app/main.py"]
+    pages:
+      - docs/developers/get-started/windows-local-development/01-set-up-api-tools.md
+      - docs/developers/get-started/windows-local-development/03-run-portal-and-api.md
+
+  - why: Device API behavior
+    paths: ["services/platform-api-v2/app/routers/devices.py", "services/platform-api-v2/app/models.py"]
+    pages:
+      - docs/developers/get-started/windows-device-api/01-register-device.md
+      - docs/developers/get-started/windows-device-api/02-inspect-device.md
+      - docs/developers/get-started/windows-device-api/03-verify-agent-status.md
+      - docs/developers/windows-onboarding/first-api-call.md
+
+  - why: Deployment API behavior
+    paths: ["services/platform-api-v2/app/routers/deployments.py"]
+    pages:
+      - docs/developers/get-started/windows-deployment-api/01-prepare-service-request.md
+      - docs/developers/get-started/windows-deployment-api/02-submit-deployment.md
+      - docs/developers/get-started/windows-deployment-api/03-verify-deployment.md
+      - docs/developers/windows-secrets-config/deployment-request-schema.md
+
+  - why: Audit Log API behavior
+    paths: ["services/platform-api-v2/app/routers/audit.py"]
+    pages:
+      - docs/developers/api-playground/audit-log.md
+
+  - why: How the API reference is generated
+    paths: ["services/platform-api-v2/scripts/export_openapi.py", "scripts/build-api-docs.ps1"]
+    pages:
+      - docs/developers/api-reference/Device-api.md

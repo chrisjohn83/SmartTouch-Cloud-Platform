@@ -70,8 +70,10 @@ ia:
     include: true
     title: How do I deploy a service?
     role: task
+    dita_type: task
     sequence: null
     purpose: Release a new version of a service to one environment.
+    shortdesc: SmartTouch uses a GitOps deployment model.
     outline:
     - Prerequisites
     - Steps
@@ -115,8 +117,10 @@ ia:
     include: true
     title: How do I roll back a deployment?
     role: task
+    dita_type: task
     sequence: null
     purpose: Return a service to its last known-good version quickly.
+    shortdesc: SmartTouch provides two rollback methods.
     outline:
     - When to roll back
     - Prerequisites
@@ -155,8 +159,10 @@ ia:
     include: false
     title: How deployment works
     role: explanation
+    dita_type: concept
     sequence: null
     purpose: Explain the pipeline from merge to running service so the tasks make sense.
+    shortdesc: Explain the pipeline from merge to running service so the tasks make sense.
     outline:
     - Overview
     - Pipeline stages
@@ -184,8 +190,10 @@ ia:
     include: false
     title: Before you deploy
     role: task
+    dita_type: task
     sequence: null
     purpose: Check access, approvals, and health before starting a deployment.
+    shortdesc: Check access, approvals, and health before starting a deployment.
     outline:
     - Prerequisites
     - Checklist
@@ -210,8 +218,10 @@ ia:
     include: false
     title: Verify a deployment
     role: task
+    dita_type: task
     sequence: null
     purpose: Confirm a deployment is healthy with defined checks and wait times.
+    shortdesc: Confirm a deployment is healthy with defined checks and wait times.
     outline:
     - Prerequisites
     - Steps
@@ -237,8 +247,10 @@ ia:
     include: false
     title: Promote to the next environment
     role: task
+    dita_type: task
     sequence: null
     purpose: Move a verified release from one environment to the next.
+    shortdesc: Move a verified release from one environment to the next.
     outline:
     - Prerequisites
     - Steps
@@ -265,8 +277,10 @@ ia:
     include: false
     title: Run a canary deployment
     role: task
+    dita_type: task
     sequence: null
     purpose: Release to a slice of traffic, observe, then promote or cancel.
+    shortdesc: Release to a slice of traffic, observe, then promote or cancel.
     outline:
     - Prerequisites
     - Steps
@@ -293,8 +307,10 @@ ia:
     include: false
     title: Troubleshoot deployments
     role: troubleshooting
+    dita_type: troubleshooting
     sequence: null
     purpose: Diagnose and fix failed or stuck deployments, runbook style.
+    shortdesc: Diagnose and fix failed or stuck deployments, runbook style.
     outline:
     - Symptom
     - Cause

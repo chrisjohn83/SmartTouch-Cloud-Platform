@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>docflow · documentation workflow</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233b5bdb'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='14' font-weight='700' fill='white' text-anchor='middle'%3Edf%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark">df</span><span>docflow</span><span class="repo" id="repo"></span></div>
+    <div class="status" id="status"></div>
+    <div class="who">
+      <div class="roles" id="roles" role="radiogroup" aria-label="Acting as"></div>
+      <input id="user" type="text" placeholder="Your name" aria-label="Your name" autocomplete="name">
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar">
+      <button class="primary block" id="new-request">+ New documentation request</button>
+      <h2 class="side-title" id="phases-title">Phases</h2>
+      <nav id="phases" class="phase-list" aria-label="Phases"></nav>
+      <h2 class="side-title">Framework</h2>
+      <nav id="framework" class="phase-list" aria-label="Framework"></nav>
+      <h2 class="side-title">Requests</h2>
+      <ul id="requests" class="request-list"></ul>
+      <details class="side-box" id="git-box">
+        <summary>Changes to commit</summary>
+        <div id="git"></div>
+      </details>
+    </aside>
+    <main id="main" class="main"></main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

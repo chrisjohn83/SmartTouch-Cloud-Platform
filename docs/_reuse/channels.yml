@@ -1,0 +1,37 @@
+# Output channels and conditional-text attributes (DITAVAL-style).
+#
+# Mark conditional content in Markdown with:
+#   <!-- if platform=windows audience=admin -->  ...  <!-- endif -->
+# Values are comma-separated (platform=windows,linux). There is no `else`: write a second
+# `if` block, which keeps the source compatible with DITA profiling.
+#
+# Filtering follows DITAVAL rules: content is excluded from a channel when, for any one
+# attribute, every value it lists is excluded by that channel. Unconditional content is
+# always included.
+
+attributes:
+  platform: [windows, macos, linux]
+  audience: [developer, admin, release-engineer, internal]
+  product: [api-v1, api-v2]
+  environment: [sandbox, dev, staging, prod]
+
+channels:
+  web:
+    description: The MkDocs site on GitHub Pages
+    exclude: {audience: [internal]}
+  rag:
+    description: Text indexed for Ask SmartTouch (ai-docs)
+    exclude: {audience: [internal]}
+  pdf:
+    description: PDF built with DITA-OT
+    format: pdf
+    exclude: {audience: [internal]}
+  html5:
+    description: Standalone HTML5 built with DITA-OT
+    format: html5
+    exclude: {audience: [internal]}
+  internal-pdf:
+    description: Internal PDF for the platform team, including internal notes
+    format: pdf
+    exclude: {}
+    keys: {product: {name: SmartTouch Cloud Platform (internal edition)}}

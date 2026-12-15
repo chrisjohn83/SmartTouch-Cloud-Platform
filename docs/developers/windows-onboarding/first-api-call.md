@@ -15,6 +15,7 @@ List the devices seeded in the local V2 service.
 
 ## PowerShell
 
+<!-- exec: expect="sensor-001" expect="online" -->
 ```powershell
 $headers = @{ Authorization = "Bearer demo-token" }
 
@@ -44,6 +45,7 @@ Invoke-RestMethod `
 
 ## Get one device
 
+<!-- exec: expect="sensor-001" expect="agent_status" -->
 ```powershell
 Invoke-RestMethod `
   -Uri "http://127.0.0.1:8090/v2/devices/sensor-001" `

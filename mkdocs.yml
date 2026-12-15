@@ -4,7 +4,12 @@ site_url: https://chrisjohn83.github.io/SmartTouch-Cloud-Platform
 plugins:
   - search
 
+# docflow content reuse: keys, snippets, and conditional text (docs/_reuse/).
+hooks:
+  - docflow/mkdocs_hook.py
+
 exclude_docs: |
+  _reuse/
   developers/observability/**
   developers/deploy-release/**
   developers/troubleshooting/**
