@@ -1,11 +1,24 @@
 openapi: 3.1.0
 info:
   title: SmartTouch Deployment API v2
-  description: Deploy services, manage revisions, roll back releases, and control canaries.
+  description: 'Deploy services to the `dev`, `staging`, and `prod` environments, see their status and
+
+    revision history, roll back a release, and send part of the traffic to a canary before
+
+    you promote it.
+
+
+    A service is identified by its name together with its environment, so most operations
+
+    take the service name in the path and the environment as a query parameter. Every
+
+    request needs a bearer token in the `Authorization` header; on the local reference
+
+    service, the token is `demo-token`. Errors use Problem Details (`application/problem+json`).'
   license:
     name: Proprietary
     url: https://docs.smarttouch.io/legal/license
-  version: 2.0.0
+  version: 2.1.0
 paths:
   /v2/services:
     get:
@@ -24,6 +37,11 @@ paths:
           - $ref: '#/components/schemas/Environment'
           - type: 'null'
           title: Environment
+        description: Return only services in this environment.
+        examples:
+          staging-services:
+            summary: List the services in staging
+            value: staging
       - name: status
         in: query
         required: false
@@ -32,6 +50,7 @@ paths:
           - $ref: '#/components/schemas/ServiceStatus'
           - type: 'null'
           title: Status
+        description: Return only services with this status.
       - name: cursor
         in: query
         required: false
@@ -40,6 +59,7 @@ paths:
           - type: string
           - type: 'null'
           title: Cursor
+        description: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
       - name: limit
         in: query
         required: false
@@ -49,19 +69,61 @@ paths:
           minimum: 1
           default: 50
           title: Limit
+        description: The largest number of services to return, from 1 to 200.
       responses:
         '200':
-          description: Successful Response
+          description: A page of services.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceListResponse'
+              examples:
+                staging-services:
+                  summary: List the services in staging
+                  value:
+                    data:
+                    - name: remote-access-service
+                      environment: staging
+                      status: healthy
+                      image: harbor.smarttouch.local/library/remote-access-service:2.0.0
+                      replicas:
+                        desired: 3
+                        ready: 3
+                      current_revision: rev-2
+                      previous_revision: null
+                      last_deployed_at: '2026-10-31T08:00:00Z'
+                      configuration:
+                        LOG_LEVEL: info
+                      dry_run: false
+                    meta:
+                      limit: 50
+                      next_cursor: null
         '422':
-          description: Validation Error
+          description: A parameter is out of range, or names an unknown environment or status.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '400':
+          description: The cursor is invalid or expired. Start again from the first page.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Returns the deployed services, sorted by environment and then by name. Filter by
+
+        environment or status to find, for example, the services in `prod` that are `degraded`.
+
+
+        Results come in pages of up to 200 services. When `meta.next_cursor` has a value, send
+
+        it as `cursor` to get the next page.'
     post:
       tags:
       - Deployment API v2
@@ -75,19 +137,92 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ServiceDeploymentRequest'
+            examples:
+              deploy-service:
+                summary: Deploy a temperature service to staging
+                value:
+                  name: temperature-service
+                  environment: staging
+                  image: harbor.smarttouch.local/library/temperature-service:1.0.0
+                  replicas: 2
+                  configuration:
+                    LOG_LEVEL: info
+              dry-run:
+                summary: Validate a deployment without running it
+                value:
+                  name: temperature-service
+                  environment: prod
+                  image: harbor.smarttouch.local/library/temperature-service:1.0.0
+                  dry_run: true
+        description: The service to deploy.
       responses:
         '201':
-          description: Successful Response
+          description: The service is deployed, or the dry run passed.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceResponse'
+              examples:
+                deploy-service:
+                  summary: Deploy a temperature service to staging
+                  value:
+                    data:
+                      name: temperature-service
+                      environment: staging
+                      status: healthy
+                      image: harbor.smarttouch.local/library/temperature-service:1.0.0
+                      replicas:
+                        desired: 2
+                        ready: 2
+                      current_revision: rev-1
+                      previous_revision: null
+                      last_deployed_at: '2026-11-02T10:15:00Z'
+                      configuration:
+                        LOG_LEVEL: info
+                      dry_run: false
+                dry-run:
+                  summary: Validate a deployment without running it
+                  value:
+                    data:
+                      name: temperature-service
+                      environment: prod
+                      status: validated
+                      image: harbor.smarttouch.local/library/temperature-service:1.0.0
+                      replicas:
+                        desired: 1
+                        ready: 0
+                      current_revision: null
+                      previous_revision: null
+                      last_deployed_at: '2026-11-02T10:15:00Z'
+                      configuration: {}
+                      dry_run: true
         '422':
-          description: Validation Error
+          description: The body doesn't match the schema, such as an unknown `environment` or `replicas` above 100.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Deploys a container image as a service in one environment. If the service already
+
+        runs there, the new image replaces it: SmartTouch creates a new revision and marks the
+
+        earlier revisions `superseded`, so you can roll back to them later.
+
+
+        Set `dry_run` to `true` to validate the request without deploying anything. A dry run
+
+        returns the status `validated`, with no ready replicas.
+
+
+        SmartTouch records a `service.deployed` event in the audit log for each deployment
+
+        that isn''t a dry run.'
   /v2/services/{service_name}:
     get:
       tags:
@@ -103,24 +238,83 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The service's name, such as `remote-access-service`.
+        examples:
+          remote-access-service:
+            summary: Get the sample service in staging
+            value: remote-access-service
+          not-deployed:
+            summary: Get a service that doesn't run in this environment
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          remote-access-service:
+            summary: Get the sample service in staging
+            value: staging
+          not-deployed:
+            summary: Get a service that doesn't run in this environment
+            value: prod
       responses:
         '200':
-          description: Successful Response
+          description: The service.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceResponse'
+              examples:
+                remote-access-service:
+                  summary: Get the sample service in staging
+                  value:
+                    data:
+                      name: remote-access-service
+                      environment: staging
+                      status: healthy
+                      image: harbor.smarttouch.local/library/remote-access-service:2.0.0
+                      replicas:
+                        desired: 3
+                        ready: 3
+                      current_revision: rev-2
+                      previous_revision: null
+                      last_deployed_at: '2026-10-31T08:00:00Z'
+                      configuration:
+                        LOG_LEVEL: info
+                      dry_run: false
         '422':
-          description: Validation Error
+          description: The `environment` parameter is missing or unknown.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No service with this name runs in this environment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not-deployed:
+                  summary: Get a service that doesn't run in this environment
+                  value:
+                    type: https://docs.smarttouch.io/problems/404
+                    title: Not Found
+                    status: 404
+                    detail: 'Service not found in prod: remote-access-service'
+                    instance: /v2/services/remote-access-service
+                    request_id: req-2f55921f9b986273
+      description: 'Returns a service''s status in one environment: its image, replica counts, current and
+
+        previous revisions, and configuration.'
     delete:
       tags:
       - Deployment API v2
@@ -135,20 +329,46 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The name of the service to remove.
+        examples:
+          remove-service:
+            summary: Remove the temperature service deployed above
+            value: temperature-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment to remove it from.
+        examples:
+          remove-service:
+            summary: Remove the temperature service deployed above
+            value: staging
       responses:
         '204':
-          description: Successful Response
+          description: The service is removed. The response has no body.
         '422':
-          description: Validation Error
+          description: The `environment` parameter is missing or unknown.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No service with this name runs in this environment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Removes a service from one environment, together with any canary that it has.
+
+
+        SmartTouch records a `service.removed` event in the audit log.'
   /v2/services/{service_name}/revisions:
     get:
       tags:
@@ -164,11 +384,21 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The service's name.
+        examples:
+          revisions:
+            summary: List the sample service's revisions
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          revisions:
+            summary: List the sample service's revisions
+            value: staging
       - name: cursor
         in: query
         required: false
@@ -177,6 +407,7 @@ paths:
           - type: string
           - type: 'null'
           title: Cursor
+        description: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
       - name: limit
         in: query
         required: false
@@ -186,19 +417,59 @@ paths:
           minimum: 1
           default: 50
           title: Limit
+        description: The largest number of revisions to return, from 1 to 200.
       responses:
         '200':
-          description: Successful Response
+          description: A page of revisions.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RevisionListResponse'
+              examples:
+                revisions:
+                  summary: List the sample service's revisions
+                  value:
+                    data:
+                    - id: rev-2
+                      image: harbor.smarttouch.local/library/remote-access-service:2.0.0
+                      replicas: 3
+                      created_at: '2026-10-31T08:00:00Z'
+                      status: active
+                    - id: rev-1
+                      image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+                      replicas: 3
+                      created_at: '2026-10-30T08:00:00Z'
+                      status: superseded
+                    meta:
+                      limit: 50
+                      next_cursor: null
         '422':
-          description: Validation Error
+          description: A parameter is missing, out of range, or unknown.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '400':
+          description: The cursor is invalid or expired. Start again from the first page.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No service with this name runs in this environment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Returns a service''s revisions, newest first. The `active` revision is the one running
+
+        now. Use a `superseded` revision''s `id` to roll back to it.'
   /v2/services/{service_name}/rollback:
     post:
       tags:
@@ -214,30 +485,84 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The name of the service to roll back.
+        examples:
+          previous-revision:
+            summary: Roll back to the previous revision
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          previous-revision:
+            summary: Roll back to the previous revision
+            value: staging
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/RollbackRequest'
+            examples:
+              previous-revision:
+                summary: Roll back to the previous revision
+                value: {}
+        description: The revision to restore.
       responses:
         '200':
-          description: Successful Response
+          description: The service, now running the restored revision.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceResponse'
+              examples:
+                previous-revision:
+                  summary: Roll back to the previous revision
+                  value:
+                    data:
+                      name: remote-access-service
+                      environment: staging
+                      status: healthy
+                      image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+                      replicas:
+                        desired: 3
+                        ready: 3
+                      current_revision: rev-1
+                      previous_revision: null
+                      last_deployed_at: '2026-11-02T10:15:00Z'
+                      configuration:
+                        LOG_LEVEL: info
+                      dry_run: false
         '422':
-          description: Validation Error
+          description: A parameter or the body doesn't match the schema.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: The service doesn't run in this environment, or the revision doesn't exist. A service with
+            only one revision has no previous revision to go back to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Puts an earlier revision back into service. Name the revision in the body, or leave
+
+        the body''s `revision` out to go back to the previous revision. The restored revision
+
+        becomes `active` and all the others become `superseded`.
+
+
+        SmartTouch records a `service.rolled_back` event in the audit log.'
   /v2/services/{service_name}/canary:
     get:
       tags:
@@ -253,24 +578,61 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The service's name.
+        examples:
+          canary:
+            summary: Get the canary
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          canary:
+            summary: Get the canary
+            value: staging
       responses:
         '200':
-          description: Successful Response
+          description: The canary.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CanaryResponse'
+              examples:
+                canary:
+                  summary: Get the canary
+                  value:
+                    data:
+                      service_name: remote-access-service
+                      environment: staging
+                      stable_image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+                      canary_image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+                      canary_weight: 10
+                      stable_weight: 90
+                      updated_at: '2026-11-02T10:15:00Z'
         '422':
-          description: Validation Error
+          description: The `environment` parameter is missing or unknown.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: The service doesn't run in this environment, or it has no canary.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Returns the service''s canary: the canary image, the stable image, and how the traffic
+
+        is split between them.'
     put:
       tags:
       - Deployment API v2
@@ -285,30 +647,84 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The service's name.
+        examples:
+          ten-percent:
+            summary: Send 10% of the traffic to a new image
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          ten-percent:
+            summary: Send 10% of the traffic to a new image
+            value: staging
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/CanaryRequest'
+            examples:
+              ten-percent:
+                summary: Send 10% of the traffic to a new image
+                value:
+                  image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+                  weight: 10
+        description: The canary image and its share of the traffic.
       responses:
         '200':
-          description: Successful Response
+          description: The canary, with the new traffic split.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CanaryResponse'
+              examples:
+                ten-percent:
+                  summary: Send 10% of the traffic to a new image
+                  value:
+                    data:
+                      service_name: remote-access-service
+                      environment: staging
+                      stable_image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+                      canary_image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+                      canary_weight: 10
+                      stable_weight: 90
+                      updated_at: '2026-11-02T10:15:00Z'
         '422':
-          description: Validation Error
+          description: The body doesn't match the schema, such as a `weight` of 0 or 100.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No service with this name runs in this environment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Sends part of the service''s traffic to a new image so that you can test it with real
+
+        requests. `weight` is the percentage of traffic that goes to the canary; the rest goes
+
+        to the image that the service runs now. Call it again to change the image or the split.
+
+
+        When the canary looks good, promote it with `POST /v2/services/{service_name}/canary/promote`.
+
+        To stop it, use `DELETE /v2/services/{service_name}/canary`.
+
+
+        SmartTouch records a `service.canary_updated` event in the audit log.'
     delete:
       tags:
       - Deployment API v2
@@ -323,20 +739,62 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The service's name.
+        examples:
+          no-canary:
+            summary: Stop a canary after it was promoted
+            value: remote-access-service
+          stop-canary:
+            summary: Stop the canary
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          no-canary:
+            summary: Stop a canary after it was promoted
+            value: staging
+          stop-canary:
+            summary: Stop the canary
+            value: staging
       responses:
         '204':
-          description: Successful Response
+          description: The canary is stopped. The response has no body.
         '422':
-          description: Validation Error
+          description: The `environment` parameter is missing or unknown.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: The service doesn't run in this environment, or it has no canary.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                no-canary:
+                  summary: Stop a canary after it was promoted
+                  value:
+                    type: https://docs.smarttouch.io/problems/404
+                    title: Not Found
+                    status: 404
+                    detail: No canary is configured for this service.
+                    instance: /v2/services/remote-access-service/canary
+                    request_id: req-e799ff885866e5f8
+      description: 'Stops the canary. All the traffic goes back to the image that the service ran before.
+
+
+        SmartTouch records a `service.canary_cancelled` event in the audit log.'
   /v2/services/{service_name}/canary/promote:
     post:
       tags:
@@ -352,24 +810,70 @@ paths:
         schema:
           type: string
           title: Service Name
+        description: The service's name.
+        examples:
+          promote:
+            summary: Promote the canary
+            value: remote-access-service
       - name: environment
         in: query
         required: true
         schema:
           $ref: '#/components/schemas/Environment'
+        description: The environment that the service runs in.
+        examples:
+          promote:
+            summary: Promote the canary
+            value: staging
       responses:
         '200':
-          description: Successful Response
+          description: The service, now running the canary image.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceResponse'
+              examples:
+                promote:
+                  summary: Promote the canary
+                  value:
+                    data:
+                      name: remote-access-service
+                      environment: staging
+                      status: healthy
+                      image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+                      replicas:
+                        desired: 3
+                        ready: 3
+                      current_revision: rev-b2c22f9b
+                      previous_revision: null
+                      last_deployed_at: '2026-11-02T10:15:00Z'
+                      configuration:
+                        LOG_LEVEL: info
+                      dry_run: false
         '422':
-          description: Validation Error
+          description: The `environment` parameter is missing or unknown.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: The service doesn't run in this environment, or it has no canary.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Makes the canary image the service''s image for all traffic. SmartTouch creates a new
+
+        revision for it, marks the earlier revisions `superseded`, and removes the canary.
+
+
+        SmartTouch records a `service.canary_promoted` event in the audit log.'
 components:
   schemas:
     CanaryRequest:
@@ -379,48 +883,60 @@ components:
           maxLength: 300
           minLength: 3
           title: Image
+          description: The container image to test, with its registry and tag.
         weight:
           type: integer
           maximum: 99.0
           minimum: 1.0
           title: Weight
+          description: The percentage of traffic to send to the canary, from 1 to 99.
       additionalProperties: false
       type: object
       required:
       - image
       - weight
       title: CanaryRequest
+      description: A canary image and its share of the traffic.
     CanaryResponse:
       properties:
         data:
           $ref: '#/components/schemas/CanaryState'
+          description: The canary.
       type: object
       required:
       - data
       title: CanaryResponse
+      description: One canary.
     CanaryState:
       properties:
         service_name:
           type: string
           title: Service Name
+          description: The service's name.
         environment:
           $ref: '#/components/schemas/Environment'
+          description: The environment that the service runs in.
         stable_image:
           type: string
           title: Stable Image
+          description: The image that the service runs now.
         canary_image:
           type: string
           title: Canary Image
+          description: The image under test.
         canary_weight:
           type: integer
           title: Canary Weight
+          description: The percentage of traffic that goes to the canary image.
         stable_weight:
           type: integer
           title: Stable Weight
+          description: The percentage of traffic that goes to the stable image.
         updated_at:
           type: string
           format: date-time
           title: Updated At
+          description: When the canary was last changed.
       type: object
       required:
       - service_name
@@ -431,20 +947,24 @@ components:
       - stable_weight
       - updated_at
       title: CanaryState
+      description: A canary release.
     CursorMeta:
       properties:
         limit:
           type: integer
           title: Limit
+          description: The page size used for this request.
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
           title: Next Cursor
+          description: Send this as `cursor` to get the next page. It's `null` on the last page.
       type: object
       required:
       - limit
       title: CursorMeta
+      description: Paging information for a list.
     Environment:
       type: string
       enum:
@@ -452,46 +972,46 @@ components:
       - staging
       - prod
       title: Environment
-    HTTPValidationError:
-      properties:
-        detail:
-          items:
-            $ref: '#/components/schemas/ValidationError'
-          type: array
-          title: Detail
-      type: object
-      title: HTTPValidationError
+      description: A deployment environment.
     ReplicaStatus:
       properties:
         desired:
           type: integer
           title: Desired
+          description: How many replicas you asked for.
         ready:
           type: integer
           title: Ready
+          description: How many replicas are ready to take traffic.
       type: object
       required:
       - desired
       - ready
       title: ReplicaStatus
+      description: Replica counts.
     Revision:
       properties:
         id:
           type: string
           title: Id
+          description: The revision's identifier, such as `rev-2`.
         image:
           type: string
           title: Image
+          description: The container image of this revision.
         replicas:
           type: integer
           title: Replicas
+          description: How many replicas this revision runs.
         created_at:
           type: string
           format: date-time
           title: Created At
+          description: When this revision was deployed.
         status:
           type: string
           title: Status
+          description: '`active` for the revision running now, `superseded` for earlier ones.'
       type: object
       required:
       - id
@@ -500,6 +1020,7 @@ components:
       - created_at
       - status
       title: Revision
+      description: One deployment of a service.
     RevisionListResponse:
       properties:
         data:
@@ -507,13 +1028,16 @@ components:
             $ref: '#/components/schemas/Revision'
           type: array
           title: Data
+          description: The revisions on this page, newest first.
         meta:
           $ref: '#/components/schemas/CursorMeta'
+          description: Paging information.
       type: object
       required:
       - data
       - meta
       title: RevisionListResponse
+      description: A page of revisions.
     RollbackRequest:
       properties:
         revision:
@@ -521,48 +1045,59 @@ components:
           - type: string
           - type: 'null'
           title: Revision
-          description: Revision to restore; defaults to the previous revision.
+          description: The `id` of the revision to restore. Leave it out to restore the previous revision.
       additionalProperties: false
       type: object
       title: RollbackRequest
+      description: The revision to restore.
     Service:
       properties:
         name:
           type: string
           title: Name
+          description: The service's name.
         environment:
           $ref: '#/components/schemas/Environment'
+          description: The environment that the service runs in.
         status:
           type: string
           title: Status
+          description: The service's status. A dry run returns `validated`.
         image:
           type: string
           title: Image
+          description: The container image that the service runs.
         replicas:
           $ref: '#/components/schemas/ReplicaStatus'
+          description: How many replicas you asked for, and how many are ready.
         current_revision:
           anyOf:
           - type: string
           - type: 'null'
           title: Current Revision
+          description: The revision running now.
         previous_revision:
           anyOf:
           - type: string
           - type: 'null'
           title: Previous Revision
+          description: The revision that ran before the current one, or `null`.
         last_deployed_at:
           type: string
           format: date-time
           title: Last Deployed At
+          description: When the service was last deployed, rolled back, or promoted.
         configuration:
           additionalProperties:
             type: string
           type: object
           title: Configuration
+          description: The service's environment variables.
         dry_run:
           type: boolean
           title: Dry Run
           default: false
+          description: Whether this response comes from a dry run.
       type: object
       required:
       - name
@@ -572,34 +1107,41 @@ components:
       - replicas
       - last_deployed_at
       title: Service
+      description: A service in one environment.
     ServiceDeploymentRequest:
       properties:
         name:
           type: string
           pattern: ^[a-z][a-z0-9-]{2,62}$
           title: Name
+          description: The service's name. Use 3 to 63 lowercase letters, digits, and hyphens, starting with a letter.
         environment:
           $ref: '#/components/schemas/Environment'
+          description: The environment to deploy to.
         image:
           type: string
           maxLength: 300
           minLength: 3
           title: Image
+          description: The container image to run, with its registry and tag.
         replicas:
           type: integer
           maximum: 100.0
           minimum: 1.0
           title: Replicas
           default: 1
+          description: How many copies of the service to run, from 1 to 100. The default is 1.
         configuration:
           additionalProperties:
             type: string
           type: object
           title: Configuration
+          description: Environment variables for the service, as key-value pairs.
         dry_run:
           type: boolean
           title: Dry Run
           default: false
+          description: Set to `true` to validate the request without deploying. The default is `false`.
       additionalProperties: false
       type: object
       required:
@@ -607,6 +1149,7 @@ components:
       - environment
       - image
       title: ServiceDeploymentRequest
+      description: A service to deploy.
     ServiceListResponse:
       properties:
         data:
@@ -614,21 +1157,26 @@ components:
             $ref: '#/components/schemas/Service'
           type: array
           title: Data
+          description: The services on this page.
         meta:
           $ref: '#/components/schemas/CursorMeta'
+          description: Paging information.
       type: object
       required:
       - data
       - meta
       title: ServiceListResponse
+      description: A page of services.
     ServiceResponse:
       properties:
         data:
           $ref: '#/components/schemas/Service'
+          description: The service.
       type: object
       required:
       - data
       title: ServiceResponse
+      description: One service.
     ServiceStatus:
       type: string
       enum:
@@ -637,32 +1185,55 @@ components:
       - failed
       - deploying
       title: ServiceStatus
-    ValidationError:
+      description: A deployed service's status.
+    ProblemDetail:
       properties:
-        loc:
-          items:
-            anyOf:
-            - type: string
-            - type: integer
-          type: array
-          title: Location
-        msg:
-          type: string
-          title: Message
         type:
+          title: Type
           type: string
-          title: Error Type
-        input:
-          title: Input
-        ctx:
-          type: object
-          title: Context
-      type: object
+          description: A URL that identifies the kind of error, such as `https://docs.smarttouch.io/problems/404`.
+        title:
+          title: Title
+          type: string
+          description: A short summary of the kind of error, such as `Not Found`.
+        status:
+          title: Status
+          type: integer
+          description: The HTTP status code.
+        detail:
+          title: Detail
+          type: string
+          description: What went wrong with this request, in a sentence that you can show to a user.
+        instance:
+          title: Instance
+          type: string
+          description: The path of the request that failed.
+        request_id:
+          title: Request Id
+          type: string
+          description: The request's `X-Request-ID`. Quote it when you report a problem.
+        errors:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          default: null
+          title: Errors
+          description: For a 422 error, one entry for each part of the request that failed validation, with its
+            `location` and `message`.
       required:
-      - loc
-      - msg
       - type
-      title: ValidationError
+      - title
+      - status
+      - detail
+      - instance
+      - request_id
+      title: ProblemDetail
+      type: object
+      description: An error, as Problem Details (RFC 9457). Every error response uses this format, with the media
+        type `application/problem+json`.
   securitySchemes:
     HTTPBearer:
       type: http
@@ -672,3 +1243,6 @@ servers:
   description: Local reference service
 - url: https://api.smarttouch.io
   description: Production placeholder
+tags:
+- name: Deployment API v2
+  description: Deploy services, track revisions, roll back, and run canary releases.

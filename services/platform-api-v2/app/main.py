@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .routers import audit, deployments, devices
+from .version import API_VERSION
 
 
 app = FastAPI(
@@ -16,7 +17,7 @@ app = FastAPI(
         "Runnable reference implementation of the SmartTouch Device, Deployment, "
         "and immutable Audit Log APIs. Use bearer token `demo-token` locally."
     ),
-    version="2.0.0",
+    version=API_VERSION,
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
@@ -116,7 +117,7 @@ async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse
 def root() -> dict:
     return {
         "service": "SmartTouch Platform API v2",
-        "version": "2.0.0",
+        "version": API_VERSION,
         "documentation": "/docs",
         "openapi": "/openapi.json",
     }
@@ -124,7 +125,7 @@ def root() -> dict:
 
 @app.get("/health", tags=["Service"])
 def health() -> dict:
-    return {"status": "UP", "version": "2.0.0"}
+    return {"status": "UP", "version": API_VERSION}
 
 
 app.include_router(devices.router)

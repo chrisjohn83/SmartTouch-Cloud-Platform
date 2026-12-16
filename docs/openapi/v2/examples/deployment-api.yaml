@@ -1,0 +1,282 @@
+# Playground test data for the Deployment API v2: one step per example request, run in order
+# against a fresh sandbox (python -m docflow api examples --start-services).
+#
+#   operation, name, summary   which operation, the example's key, and the label readers see
+#   path, query, body          what to send; auth: false sends no token
+#   status                     the status the service must return
+#   response                   what it returned, recorded by --record (review it in the PR)
+#   document: false            a setup step: runs, but isn't shown as an example
+#
+# Steps share one sandbox, in order, so a step can use what an earlier one created.
+
+steps:
+- operation: GET /v2/services
+  name: staging-services
+  summary: List the services in staging
+  query:
+    environment: staging
+  status: 200
+  response:
+    data:
+    - name: remote-access-service
+      environment: staging
+      status: healthy
+      image: harbor.smarttouch.local/library/remote-access-service:2.0.0
+      replicas:
+        desired: 3
+        ready: 3
+      current_revision: rev-2
+      previous_revision: null
+      last_deployed_at: '2026-10-31T08:00:00Z'
+      configuration:
+        LOG_LEVEL: info
+      dry_run: false
+    meta:
+      limit: 50
+      next_cursor: null
+- operation: POST /v2/services
+  name: deploy-service
+  summary: Deploy a temperature service to staging
+  body:
+    name: temperature-service
+    environment: staging
+    image: harbor.smarttouch.local/library/temperature-service:1.0.0
+    replicas: 2
+    configuration:
+      LOG_LEVEL: info
+  status: 201
+  response:
+    data:
+      name: temperature-service
+      environment: staging
+      status: healthy
+      image: harbor.smarttouch.local/library/temperature-service:1.0.0
+      replicas:
+        desired: 2
+        ready: 2
+      current_revision: rev-1
+      previous_revision: null
+      last_deployed_at: '2026-11-02T10:15:00Z'
+      configuration:
+        LOG_LEVEL: info
+      dry_run: false
+- operation: POST /v2/services
+  name: dry-run
+  summary: Validate a deployment without running it
+  body:
+    name: temperature-service
+    environment: prod
+    image: harbor.smarttouch.local/library/temperature-service:1.0.0
+    dry_run: true
+  status: 201
+  response:
+    data:
+      name: temperature-service
+      environment: prod
+      status: validated
+      image: harbor.smarttouch.local/library/temperature-service:1.0.0
+      replicas:
+        desired: 1
+        ready: 0
+      current_revision: null
+      previous_revision: null
+      last_deployed_at: '2026-11-02T10:15:00Z'
+      configuration: {}
+      dry_run: true
+- operation: GET /v2/services/{service_name}
+  name: remote-access-service
+  summary: Get the sample service in staging
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  status: 200
+  response:
+    data:
+      name: remote-access-service
+      environment: staging
+      status: healthy
+      image: harbor.smarttouch.local/library/remote-access-service:2.0.0
+      replicas:
+        desired: 3
+        ready: 3
+      current_revision: rev-2
+      previous_revision: null
+      last_deployed_at: '2026-10-31T08:00:00Z'
+      configuration:
+        LOG_LEVEL: info
+      dry_run: false
+- operation: GET /v2/services/{service_name}
+  name: not-deployed
+  summary: Get a service that doesn't run in this environment
+  path:
+    service_name: remote-access-service
+  query:
+    environment: prod
+  status: 404
+  response:
+    type: https://docs.smarttouch.io/problems/404
+    title: Not Found
+    status: 404
+    detail: 'Service not found in prod: remote-access-service'
+    instance: /v2/services/remote-access-service
+    request_id: req-2f55921f9b986273
+- operation: GET /v2/services/{service_name}/revisions
+  name: revisions
+  summary: List the sample service's revisions
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  status: 200
+  response:
+    data:
+    - id: rev-2
+      image: harbor.smarttouch.local/library/remote-access-service:2.0.0
+      replicas: 3
+      created_at: '2026-10-31T08:00:00Z'
+      status: active
+    - id: rev-1
+      image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+      replicas: 3
+      created_at: '2026-10-30T08:00:00Z'
+      status: superseded
+    meta:
+      limit: 50
+      next_cursor: null
+- operation: POST /v2/services/{service_name}/rollback
+  name: previous-revision
+  summary: Roll back to the previous revision
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  body: {}
+  status: 200
+  response:
+    data:
+      name: remote-access-service
+      environment: staging
+      status: healthy
+      image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+      replicas:
+        desired: 3
+        ready: 3
+      current_revision: rev-1
+      previous_revision: null
+      last_deployed_at: '2026-11-02T10:15:00Z'
+      configuration:
+        LOG_LEVEL: info
+      dry_run: false
+- operation: PUT /v2/services/{service_name}/canary
+  name: ten-percent
+  summary: Send 10% of the traffic to a new image
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  body:
+    image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+    weight: 10
+  status: 200
+  response:
+    data:
+      service_name: remote-access-service
+      environment: staging
+      stable_image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+      canary_image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+      canary_weight: 10
+      stable_weight: 90
+      updated_at: '2026-11-02T10:15:00Z'
+- operation: GET /v2/services/{service_name}/canary
+  name: canary
+  summary: Get the canary
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  status: 200
+  response:
+    data:
+      service_name: remote-access-service
+      environment: staging
+      stable_image: harbor.smarttouch.local/library/remote-access-service:1.4.2
+      canary_image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+      canary_weight: 10
+      stable_weight: 90
+      updated_at: '2026-11-02T10:15:00Z'
+- operation: POST /v2/services/{service_name}/canary/promote
+  name: promote
+  summary: Promote the canary
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  status: 200
+  response:
+    data:
+      name: remote-access-service
+      environment: staging
+      status: healthy
+      image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+      replicas:
+        desired: 3
+        ready: 3
+      current_revision: rev-b2c22f9b
+      previous_revision: null
+      last_deployed_at: '2026-11-02T10:15:00Z'
+      configuration:
+        LOG_LEVEL: info
+      dry_run: false
+- operation: DELETE /v2/services/{service_name}/canary
+  name: no-canary
+  summary: Stop a canary after it was promoted
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  status: 404
+  response:
+    type: https://docs.smarttouch.io/problems/404
+    title: Not Found
+    status: 404
+    detail: No canary is configured for this service.
+    instance: /v2/services/remote-access-service/canary
+    request_id: req-e799ff885866e5f8
+- operation: PUT /v2/services/{service_name}/canary
+  name: restart-canary
+  summary: Start another canary
+  document: false
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  body:
+    image: harbor.smarttouch.local/library/remote-access-service:2.2.0
+    weight: 25
+  status: 200
+  response:
+    data:
+      service_name: remote-access-service
+      environment: staging
+      stable_image: harbor.smarttouch.local/library/remote-access-service:2.1.0
+      canary_image: harbor.smarttouch.local/library/remote-access-service:2.2.0
+      canary_weight: 25
+      stable_weight: 75
+      updated_at: '2026-11-02T10:15:00Z'
+- operation: DELETE /v2/services/{service_name}/canary
+  name: stop-canary
+  summary: Stop the canary
+  path:
+    service_name: remote-access-service
+  query:
+    environment: staging
+  status: 204
+- operation: DELETE /v2/services/{service_name}
+  name: remove-service
+  summary: Remove the temperature service deployed above
+  path:
+    service_name: temperature-service
+  query:
+    environment: staging
+  status: 204

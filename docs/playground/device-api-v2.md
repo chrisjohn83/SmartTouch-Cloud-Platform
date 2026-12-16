@@ -6,7 +6,7 @@
   <a href="../../api-reference/device-api-v2/">View V2 reference →</a>
 </div>
 
-Start the local API v2 service on port `8090`, select **Authorize**, and use bearer token `demo-token`.
+Start the local API v2 service on port `8090`. The playground fills in the bearer token `demo-token`, and each operation opens with example values from the sandbox's sample data, such as `sensor-001`. Pick another example from the list to try the other cases, including errors.
 
 <iframe
   src="/SmartTouch-Cloud-Platform/assets/playground/device-v2.html"

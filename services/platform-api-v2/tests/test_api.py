@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.store import reset_store
+from app.version import API_VERSION
 
 
 client = TestClient(app)
@@ -20,7 +21,7 @@ def fresh_store():
 def test_health_is_public():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "UP", "version": "2.0.0"}
+    assert response.json() == {"status": "UP", "version": API_VERSION}
     assert response.headers["X-Request-ID"].startswith("req-")
 
 

@@ -1,0 +1,253 @@
+# Docs layer for the Deployment API v2 (merged by services/platform-api-v2/scripts/export_openapi.py).
+# See device-api.yaml in this folder for the format.
+
+info:
+  description: |
+    Deploy services to the `dev`, `staging`, and `prod` environments, see their status and
+    revision history, roll back a release, and send part of the traffic to a canary before
+    you promote it.
+
+    A service is identified by its name together with its environment, so most operations
+    take the service name in the path and the environment as a query parameter. Every
+    request needs a bearer token in the `Authorization` header; on the local reference
+    service, the token is `demo-token`. Errors use Problem Details (`application/problem+json`).
+  sources: [docs/developers/windows-onboarding/authentication.md]
+
+tags:
+  Deployment API v2: Deploy services, track revisions, roll back, and run canary releases.
+
+operations:
+  GET /v2/services:
+    description: |
+      Returns the deployed services, sorted by environment and then by name. Filter by
+      environment or status to find, for example, the services in `prod` that are `degraded`.
+
+      Results come in pages of up to 200 services. When `meta.next_cursor` has a value, send
+      it as `cursor` to get the next page.
+    parameters:
+      environment: Return only services in this environment.
+      status: Return only services with this status.
+      cursor: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
+      limit: The largest number of services to return, from 1 to 200.
+    responses:
+      "200": A page of services.
+      "400": The cursor is invalid or expired. Start again from the first page.
+      "401": The request has no bearer token, or the token is wrong.
+      "422": A parameter is out of range, or names an unknown environment or status.
+
+  POST /v2/services:
+    description: |
+      Deploys a container image as a service in one environment. If the service already
+      runs there, the new image replaces it: SmartTouch creates a new revision and marks the
+      earlier revisions `superseded`, so you can roll back to them later.
+
+      Set `dry_run` to `true` to validate the request without deploying anything. A dry run
+      returns the status `validated`, with no ready replicas.
+
+      SmartTouch records a `service.deployed` event in the audit log for each deployment
+      that isn't a dry run.
+    requestBody: The service to deploy.
+    responses:
+      "201": The service is deployed, or the dry run passed.
+      "401": The request has no bearer token, or the token is wrong.
+      "422": The body doesn't match the schema, such as an unknown `environment` or `replicas` above 100.
+
+  GET /v2/services/{service_name}:
+    description: |
+      Returns a service's status in one environment: its image, replica counts, current and
+      previous revisions, and configuration.
+    parameters:
+      service_name: The service's name, such as `remote-access-service`.
+      environment: The environment that the service runs in.
+    responses:
+      "200": The service.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No service with this name runs in this environment.
+      "422": The `environment` parameter is missing or unknown.
+
+  DELETE /v2/services/{service_name}:
+    description: |
+      Removes a service from one environment, together with any canary that it has.
+
+      SmartTouch records a `service.removed` event in the audit log.
+    parameters:
+      service_name: The name of the service to remove.
+      environment: The environment to remove it from.
+    responses:
+      "204": The service is removed. The response has no body.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No service with this name runs in this environment.
+      "422": The `environment` parameter is missing or unknown.
+
+  GET /v2/services/{service_name}/revisions:
+    description: |
+      Returns a service's revisions, newest first. The `active` revision is the one running
+      now. Use a `superseded` revision's `id` to roll back to it.
+    parameters:
+      service_name: The service's name.
+      environment: The environment that the service runs in.
+      cursor: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
+      limit: The largest number of revisions to return, from 1 to 200.
+    responses:
+      "200": A page of revisions.
+      "400": The cursor is invalid or expired. Start again from the first page.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No service with this name runs in this environment.
+      "422": A parameter is missing, out of range, or unknown.
+
+  POST /v2/services/{service_name}/rollback:
+    description: |
+      Puts an earlier revision back into service. Name the revision in the body, or leave
+      the body's `revision` out to go back to the previous revision. The restored revision
+      becomes `active` and all the others become `superseded`.
+
+      SmartTouch records a `service.rolled_back` event in the audit log.
+    parameters:
+      service_name: The name of the service to roll back.
+      environment: The environment that the service runs in.
+    requestBody: The revision to restore.
+    responses:
+      "200": The service, now running the restored revision.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": The service doesn't run in this environment, or the revision doesn't exist. A service with only one revision has no previous revision to go back to.
+      "422": A parameter or the body doesn't match the schema.
+
+  GET /v2/services/{service_name}/canary:
+    description: |
+      Returns the service's canary: the canary image, the stable image, and how the traffic
+      is split between them.
+    parameters:
+      service_name: The service's name.
+      environment: The environment that the service runs in.
+    responses:
+      "200": The canary.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": The service doesn't run in this environment, or it has no canary.
+      "422": The `environment` parameter is missing or unknown.
+
+  PUT /v2/services/{service_name}/canary:
+    description: |
+      Sends part of the service's traffic to a new image so that you can test it with real
+      requests. `weight` is the percentage of traffic that goes to the canary; the rest goes
+      to the image that the service runs now. Call it again to change the image or the split.
+
+      When the canary looks good, promote it with `POST /v2/services/{service_name}/canary/promote`.
+      To stop it, use `DELETE /v2/services/{service_name}/canary`.
+
+      SmartTouch records a `service.canary_updated` event in the audit log.
+    parameters:
+      service_name: The service's name.
+      environment: The environment that the service runs in.
+    requestBody: The canary image and its share of the traffic.
+    responses:
+      "200": The canary, with the new traffic split.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No service with this name runs in this environment.
+      "422": The body doesn't match the schema, such as a `weight` of 0 or 100.
+
+  DELETE /v2/services/{service_name}/canary:
+    description: |
+      Stops the canary. All the traffic goes back to the image that the service ran before.
+
+      SmartTouch records a `service.canary_cancelled` event in the audit log.
+    parameters:
+      service_name: The service's name.
+      environment: The environment that the service runs in.
+    responses:
+      "204": The canary is stopped. The response has no body.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": The service doesn't run in this environment, or it has no canary.
+      "422": The `environment` parameter is missing or unknown.
+
+  POST /v2/services/{service_name}/canary/promote:
+    description: |
+      Makes the canary image the service's image for all traffic. SmartTouch creates a new
+      revision for it, marks the earlier revisions `superseded`, and removes the canary.
+
+      SmartTouch records a `service.canary_promoted` event in the audit log.
+    parameters:
+      service_name: The service's name.
+      environment: The environment that the service runs in.
+    responses:
+      "200": The service, now running the canary image.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": The service doesn't run in this environment, or it has no canary.
+      "422": The `environment` parameter is missing or unknown.
+
+schemas:
+  ServiceDeploymentRequest:
+    description: A service to deploy.
+    properties:
+      name: The service's name. Use 3 to 63 lowercase letters, digits, and hyphens, starting with a letter.
+      environment: The environment to deploy to.
+      image: The container image to run, with its registry and tag.
+      replicas: How many copies of the service to run, from 1 to 100. The default is 1.
+      configuration: Environment variables for the service, as key-value pairs.
+      dry_run: Set to `true` to validate the request without deploying. The default is `false`.
+  RollbackRequest:
+    description: The revision to restore.
+    properties:
+      revision: The `id` of the revision to restore. Leave it out to restore the previous revision.
+  CanaryRequest:
+    description: A canary image and its share of the traffic.
+    properties:
+      image: The container image to test, with its registry and tag.
+      weight: The percentage of traffic to send to the canary, from 1 to 99.
+  Service:
+    description: A service in one environment.
+    properties:
+      name: The service's name.
+      environment: The environment that the service runs in.
+      status: The service's status. A dry run returns `validated`.
+      image: The container image that the service runs.
+      replicas: How many replicas you asked for, and how many are ready.
+      current_revision: The revision running now.
+      previous_revision: The revision that ran before the current one, or `null`.
+      last_deployed_at: When the service was last deployed, rolled back, or promoted.
+      configuration: The service's environment variables.
+      dry_run: Whether this response comes from a dry run.
+  ReplicaStatus:
+    description: Replica counts.
+    properties:
+      desired: How many replicas you asked for.
+      ready: How many replicas are ready to take traffic.
+  Revision:
+    description: One deployment of a service.
+    properties:
+      id: The revision's identifier, such as `rev-2`.
+      image: The container image of this revision.
+      replicas: How many replicas this revision runs.
+      created_at: When this revision was deployed.
+      status: "`active` for the revision running now, `superseded` for earlier ones."
+  CanaryState:
+    description: A canary release.
+    properties:
+      service_name: The service's name.
+      environment: The environment that the service runs in.
+      stable_image: The image that the service runs now.
+      canary_image: The image under test.
+      canary_weight: The percentage of traffic that goes to the canary image.
+      stable_weight: The percentage of traffic that goes to the stable image.
+      updated_at: When the canary was last changed.
+  Environment:
+    description: A deployment environment.
+  ServiceStatus:
+    description: A deployed service's status.
+  ServiceResponse:
+    description: One service.
+    properties:
+      data: The service.
+  ServiceListResponse:
+    description: A page of services.
+    properties:
+      data: The services on this page.
+      meta: Paging information.
+  RevisionListResponse:
+    description: A page of revisions.
+    properties:
+      data: The revisions on this page, newest first.
+      meta: Paging information.
+  CanaryResponse:
+    description: One canary.
+    properties:
+      data: The canary.

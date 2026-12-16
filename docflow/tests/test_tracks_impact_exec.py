@@ -19,11 +19,12 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_every_profile_is_in_exactly_one_track_with_a_matching_style_guide():
     assert tracks.validate() == []
     assert tracks.track_for("configuration") == "general" and tracks.track_for("api-reference") == "api"
-    assert tracks.track_for(None, "docs/developers/api-reference/Device-api.md") == "api"
+    assert tracks.track_for(None, "docs/api-reference/device-api-v2.md") == "api"
     assert tracks.track_for(None, "docs/developers/deploy-release/how-to-rollback.md") == "general"
+    assert tracks.track_for(None, "docs/developers/windows-onboarding/authentication.md") == "api"
     assert tracks.track_for(None, "docs/x.md", {"track": "api"}) == "api"
     # pages outside a brief take their track's style guide
-    assert style.guide_for(None, "docs/developers/api-reference/Device-api.md") == "google"
+    assert style.guide_for(None, "docs/api-reference/device-api-v2.md") == "google"
     assert style.guide_for(None, "docs/developers/deploy-release/how-to-rollback.md") == "microsoft"
 
 

@@ -76,6 +76,12 @@ EVALS = [
     {"id": "E-OUTLINE", "measures": "The draft follows the approved IA plan", "how": "Approved title, outline headings in order, links, retrieval questions"},
     {"id": "E-IMPACT", "measures": "Pages that describe what a PR changed are reviewed", "how": "API: OpenAPI operations changed since the merge base (path-level parameters and $ref schemas included) matched to the pages that call or name them. General: code and config paths matched through impact_map.yaml and front matter describes:. A page passes when the PR updates it or records why it still applies (docs-impact: line)", "ci": True},
     {"id": "E-EXEC", "measures": "Documented examples still work and do what the page promises", "how": "API: every call to the local V2 API runs against a fresh reference service. General: blocks marked <!-- exec --> run on a fresh Windows runner. expect= checks the output", "ci": True},
+    {"id": "E-REFERENCE", "measures": "The API reference is complete", "how": "Every operation, parameter, body, and schema field described; every error the code can return (read from the routers) declared as Problem Details, and nothing it can't; an example for every operation", "tracks": ["api"], "ci": True},
+    {"id": "E-GROUND", "measures": "Every sentence in the reference traces to a source of truth", "how": "Code-font text, numbers, IDs, and METHOD /path in each description must appear in the code, the contract, the recorded examples, or cited docs; sentences without specifics need a matching docs passage (RAG or local index) or the SME's review", "tracks": ["api"], "ci": True},
+    {"id": "E-EXAMPLES", "measures": "The playground's test data works", "how": "Every example step validates against its schemas offline, then runs on a fresh sandbox: documented status, schema-valid body, and the recorded response (volatile values masked); every protected operation returns 401 without a token", "tracks": ["api"], "ci": True},
+    {"id": "E-VERSION", "measures": "The contract's version tells clients what changed", "how": "oasdiff (or docflow's classifier) against the merge base: patch for docs only, minor for additive or approved corrections, breaking changes need a new major API or an approval; deprecations need a sunset and replacement; a changelog section for every version", "tracks": ["api"], "ci": True},
+    {"id": "E-REVIEW", "measures": "A writer and an SME have reviewed each operation as published", "how": "The checklist in apidocs.yaml per operation; a review goes stale when the operation's contract, descriptions, or examples change", "tracks": ["api"]},
+    {"id": "E-GUIDES", "measures": "The guides cover the API", "how": "Onboarding, authentication, and usage pages exist, have content, are in the navigation, and use the operations; operations no guide uses are listed as candidates for new guides", "tracks": ["api"]},
     {"id": "E-JUDGE", "measures": "Rubric: accuracy, completeness, task focus, clarity, safety (1-5)", "how": "Optional LLM judge with the versioned prompt judge_v1; sees approved evidence only", "optional": True},
     {"id": "Retrieval", "measures": "The RAG index still retrieves the right pages", "how": "ai_docs.evaluate_retrieval on the rebuilt index after publishing", "after_publish": True},
     {"id": "Citation", "measures": "SmartTouch answers the brief's question by citing the new page", "how": "docflow verify after publishing", "after_publish": True},
@@ -110,6 +116,16 @@ GATES = [
      "decides": "The pages are accurate and complete; docs-gate is green"},
 ]
 
+# The API docs framework's own gates (docflow/apidocs.yaml), shown in its interface (/api-docs).
+API_GATES = [
+    {"id": "G-API1", "name": "Contract change approved", "phase": "versioning", "jira": "API change → Approved", "who": "API owner (SME role)",
+     "decides": "A breaking change is a correction that no working client depends on, recorded with its reason in approvals.yaml",
+     "tracks": ["api"], "framework": "api"},
+    {"id": "G-API2", "name": "Operation reviewed", "phase": "review", "jira": "In Review → Approved", "who": "Writer and SME",
+     "decides": "Each operation's reference explains what developers need and matches the service; stale after any change",
+     "tracks": ["api"], "framework": "api"},
+]
+
 
 # --- CI checks ------------------------------------------------------------------------
 # Each validation step in .github/workflows is matched to one of these, in order. Steps that
@@ -127,6 +143,9 @@ CI_VALIDATORS = [
     (r"docflow exec", "Executable examples", "Documented examples run and their promised results are checked (E-EXEC)"),
     (r"docflow eval-suite", "Assurance", "Golden suite: guardrails and evals behave as labelled"),
     (r"docflow eval\b", "Evals", "Advisory evals, including E-STYLE, posted to the PR"),
+    (r"docflow api examples", "API docs", "Every playground example runs on a fresh sandbox exactly as documented (E-EXAMPLES)"),
+    (r"docflow api version", "API versioning", "Semantic version, breaking changes (oasdiff), deprecations, and changelog (E-VERSION)"),
+    (r"docflow api check", "API docs", "Reference completeness, grounding, Google style on descriptions, example data, guides, reviews"),
     (r"docflow examples", "API contract", "Request examples match the OpenAPI contract"),
     (r"docflow export|--channel", "Output channels", "Each output builds from the same source; DITA-OT in strict mode"),
     (r"docflow verify", "Verification", "The live page and SmartTouch's citation of it"),
@@ -136,6 +155,7 @@ CI_VALIDATORS = [
     (r"vale", "Style guide", "Vale: Microsoft Writing Style Guide for guides, Google style guide for API docs"),
     (r"markdownlint", "Markdown lint", "Markdown formatting rules (.markdownlint.json)"),
     (r"textlint", "Writing quality", "textlint rules (.textlintrc.json)"),
+    (r"build-docs", "Build", "API reference HTML rebuilt from the committed contract"),
     (r"lint:openapi|redocly", "API contract", "OpenAPI specs pass the Redocly lint rules"),
     (r"oasdiff", "API contract", "No breaking changes against the base branch's API contract"),
     (r"export_openapi|git diff --exit-code", "API contract", "Committed OpenAPI specs match the code"),
@@ -293,6 +313,7 @@ def model(permissions: dict[str, set[str]] | None = None, roles: dict[str, str] 
     return {
         "principles": PRINCIPLES,
         "gates": GATES,
+        "api_gates": API_GATES,
         "workflow": {"stages": list(states["stages"]), "human_gates": states["human_gates"],
                      "jira_status": states.get("jira_status", {})},
         "stages": STAGES,

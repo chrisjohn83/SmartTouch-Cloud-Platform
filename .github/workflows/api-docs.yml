@@ -1,0 +1,99 @@
+name: API docs framework
+
+# The API track's own checks (docflow/apidocs.yaml):
+#   reference   the contract matches the code + docs layer; E-REFERENCE, E-GROUND, Google
+#               style on the descriptions, the test data offline, guides, reviews, and
+#               E-VERSION with oasdiff against the merge base
+#   examples    every playground example on a fresh sandbox, as documented (E-EXAMPLES)
+
+on:
+  pull_request:
+    paths:
+      - "services/platform-api-v2/**"
+      - "docs/openapi/**"
+      - "docs/assets/openapi/*-v2.yaml"
+      - "docs/assets/playground/*-v2.html"
+      - "docs/assets/apis/*-v2.html"
+      - "docs/api-reference/**"
+      - "docs/playground/**"
+      - "docs/developers/windows-onboarding/**"
+      - "docs/developers/get-started/windows-device-api/**"
+      - "docs/developers/get-started/windows-deployment-api/**"
+      - "docflow/apidocs/**"
+      - "docflow/apidocs.yaml"
+      - ".github/workflows/api-docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/platform-api-v2/**"
+      - "docs/openapi/**"
+      - "docflow/apidocs/**"
+      - "docflow/apidocs.yaml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  OASDIFF_VERSION: "1.11.7"
+
+jobs:
+  reference:
+    name: Reference, grounding, style, and versioning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # E-VERSION compares with the merge base
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install docflow and the reference service
+        run: python -m pip install -r docflow/requirements.txt -r services/platform-api-v2/requirements.txt
+
+      - name: Install oasdiff
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tgz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf "$RUNNER_TEMP/oasdiff.tgz" -C "$RUNNER_TEMP/bin" oasdiff
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Contract matches the code and the docs layer
+        working-directory: services/platform-api-v2
+        run: python scripts/export_openapi.py --check
+
+      - name: API docs checks (docflow api check)
+        env:
+          RAG_URL: ${{ vars.RAG_URL }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python -m docflow api check --base "origin/${{ github.base_ref }}" --out api-docs-report.md
+          else
+            python -m docflow api check --base "${{ github.event.before || 'HEAD~1' }}" --no-merge-base --out api-docs-report.md
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-docs-report
+          path: api-docs-report.md
+          if-no-files-found: ignore
+
+  examples:
+    name: Playground examples on a fresh sandbox
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install docflow
+        run: python -m pip install -r docflow/requirements.txt
+
+      - name: Run every example as documented (docflow api examples)
+        run: python -m docflow api examples --start-services --install --out api-examples-report.md

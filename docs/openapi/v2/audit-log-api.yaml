@@ -1,11 +1,24 @@
 openapi: 3.1.0
 info:
   title: SmartTouch Audit Log API v2
-  description: Query immutable SmartTouch device and deployment audit events.
+  description: 'Find out who did what, and when. SmartTouch records an audit event each time someone
+
+    registers, updates, or removes a device, and each time someone deploys, rolls back, or
+
+    removes a service or changes its canary. You can read and filter the events, but
+
+    nobody can change or delete them.
+
+
+    Every request needs a bearer token in the `Authorization` header; on the local
+
+    reference service, the token is `demo-token`. Errors use Problem Details
+
+    (`application/problem+json`).'
   license:
     name: Proprietary
     url: https://docs.smarttouch.io/legal/license
-  version: 2.0.0
+  version: 2.1.0
 paths:
   /v2/audit/events:
     get:
@@ -24,6 +37,11 @@ paths:
           - type: string
           - type: 'null'
           title: Event
+        description: Return only events of this type, such as `device.registered` or `service.deployed`.
+        examples:
+          rollbacks:
+            summary: Find the latest rollbacks
+            value: service.rolled_back
       - name: actor
         in: query
         required: false
@@ -32,6 +50,7 @@ paths:
           - type: string
           - type: 'null'
           title: Actor
+        description: Return only events caused by this user or system, such as `system`.
       - name: resource_type
         in: query
         required: false
@@ -40,6 +59,11 @@ paths:
           - type: string
           - type: 'null'
           title: Resource Type
+        description: Return only events about this kind of resource, `device` or `service`.
+        examples:
+          device-history:
+            summary: The history of one device
+            value: device
       - name: resource_id
         in: query
         required: false
@@ -48,6 +72,11 @@ paths:
           - type: string
           - type: 'null'
           title: Resource Id
+        description: Return only events about this resource, such as `sensor-001`.
+        examples:
+          device-history:
+            summary: The history of one device
+            value: sensor-001
       - name: outcome
         in: query
         required: false
@@ -57,6 +86,7 @@ paths:
             pattern: ^(success|failure)$
           - type: 'null'
           title: Outcome
+        description: Return only events with this outcome, `success` or `failure`.
       - name: since
         in: query
         required: false
@@ -66,6 +96,7 @@ paths:
             format: date-time
           - type: 'null'
           title: Since
+        description: Return only events at or after this time (ISO 8601).
       - name: until
         in: query
         required: false
@@ -75,6 +106,7 @@ paths:
             format: date-time
           - type: 'null'
           title: Until
+        description: Return only events before this time (ISO 8601).
       - name: cursor
         in: query
         required: false
@@ -83,6 +115,7 @@ paths:
           - type: string
           - type: 'null'
           title: Cursor
+        description: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
       - name: limit
         in: query
         required: false
@@ -92,19 +125,81 @@ paths:
           minimum: 1
           default: 100
           title: Limit
+        description: The largest number of events to return, from 1 to 500.
+        examples:
+          rollbacks:
+            summary: Find the latest rollbacks
+            value: 5
       responses:
         '200':
-          description: Successful Response
+          description: A page of audit events.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventListResponse'
+              examples:
+                device-history:
+                  summary: The history of one device
+                  value:
+                    data:
+                    - id: audit-001
+                      event: device.registered
+                      actor: system
+                      resource_type: device
+                      resource_id: sensor-001
+                      outcome: success
+                      timestamp: '2026-10-30T09:00:00Z'
+                      request_id: req-seed-001
+                      details:
+                        fleet: factory-floor
+                    meta:
+                      limit: 100
+                      next_cursor: null
+                rollbacks:
+                  summary: Find the latest rollbacks
+                  value:
+                    data:
+                    - id: audit-aeef39f6dcbf
+                      event: service.rolled_back
+                      actor: developer@smarttouch.local
+                      resource_type: service
+                      resource_id: remote-access-service
+                      outcome: success
+                      timestamp: '2026-11-02T10:15:00Z'
+                      request_id: req-c887973ca5d04e78
+                      details:
+                        environment: staging
+                        revision: rev-1
+                    meta:
+                      limit: 5
+                      next_cursor: null
         '422':
-          description: Validation Error
+          description: A parameter is out of range or badly formed, such as an `outcome` other than `success` or
+            `failure`.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '400':
+          description: The cursor is invalid or expired. Start again from the first page.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Returns audit events, newest first. Combine filters to answer questions such as "who
+
+        rolled back `remote-access-service` this week?": every filter that you send must match.
+
+
+        Results come in pages of up to 500 events. When `meta.next_cursor` has a value, send it
+
+        as `cursor` to get the next page.'
   /v2/audit/events/{entry_id}:
     get:
       tags:
@@ -120,19 +215,61 @@ paths:
         schema:
           type: string
           title: Entry Id
+        description: The event's `id`, such as `audit-001`.
+        examples:
+          audit-001:
+            summary: Get a sample event
+            value: audit-001
+          unknown-event:
+            summary: Get an event that doesn't exist
+            value: audit-999
       responses:
         '200':
-          description: Successful Response
+          description: The audit event.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventResponse'
-        '422':
-          description: Validation Error
+              examples:
+                audit-001:
+                  summary: Get a sample event
+                  value:
+                    data:
+                      id: audit-001
+                      event: device.registered
+                      actor: system
+                      resource_type: device
+                      resource_id: sensor-001
+                      outcome: success
+                      timestamp: '2026-10-30T09:00:00Z'
+                      request_id: req-seed-001
+                      details:
+                        fleet: factory-floor
+        '401':
+          description: The request has no bearer token, or the token is wrong.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No audit event has this `id`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknown-event:
+                  summary: Get an event that doesn't exist
+                  value:
+                    type: https://docs.smarttouch.io/problems/404
+                    title: Not Found
+                    status: 404
+                    detail: 'Audit event not found: audit-999'
+                    instance: /v2/audit/events/audit-999
+                    request_id: req-31203f0bc0a7a176
+      description: 'Returns one audit event, including its `details`: for example, the environment and
+
+        revision of a deployment.'
 components:
   schemas:
     AuditEvent:
@@ -140,32 +277,41 @@ components:
         id:
           type: string
           title: Id
+          description: The event's identifier.
         event:
           type: string
           title: Event
+          description: What happened, such as `device.registered` or `service.rolled_back`.
         actor:
           type: string
           title: Actor
+          description: Who did it. Automatic changes show `system`.
         resource_type:
           type: string
           title: Resource Type
+          description: The kind of resource that changed, `device` or `service`.
         resource_id:
           type: string
           title: Resource Id
+          description: The device `id` or service name that changed.
         outcome:
           type: string
           title: Outcome
+          description: Whether the action succeeded, `success` or `failure`.
         timestamp:
           type: string
           format: date-time
           title: Timestamp
+          description: When it happened.
         request_id:
           type: string
           title: Request Id
+          description: The `X-Request-ID` of the API request that caused the event.
         details:
           additionalProperties: true
           type: object
           title: Details
+          description: More about the change, such as the `environment` and `revision` of a deployment.
       type: object
       required:
       - id
@@ -177,6 +323,7 @@ components:
       - timestamp
       - request_id
       title: AuditEvent
+      description: Something that someone did to a device or a service.
     AuditEventListResponse:
       properties:
         data:
@@ -184,70 +331,91 @@ components:
             $ref: '#/components/schemas/AuditEvent'
           type: array
           title: Data
+          description: The events on this page, newest first.
         meta:
           $ref: '#/components/schemas/CursorMeta'
+          description: Paging information.
       type: object
       required:
       - data
       - meta
       title: AuditEventListResponse
+      description: A page of audit events.
     AuditEventResponse:
       properties:
         data:
           $ref: '#/components/schemas/AuditEvent'
+          description: The audit event.
       type: object
       required:
       - data
       title: AuditEventResponse
+      description: One audit event.
     CursorMeta:
       properties:
         limit:
           type: integer
           title: Limit
+          description: The page size used for this request.
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
           title: Next Cursor
+          description: Send this as `cursor` to get the next page. It's `null` on the last page.
       type: object
       required:
       - limit
       title: CursorMeta
-    HTTPValidationError:
+      description: Paging information for a list.
+    ProblemDetail:
       properties:
-        detail:
-          items:
-            $ref: '#/components/schemas/ValidationError'
-          type: array
-          title: Detail
-      type: object
-      title: HTTPValidationError
-    ValidationError:
-      properties:
-        loc:
-          items:
-            anyOf:
-            - type: string
-            - type: integer
-          type: array
-          title: Location
-        msg:
-          type: string
-          title: Message
         type:
+          title: Type
           type: string
-          title: Error Type
-        input:
-          title: Input
-        ctx:
-          type: object
-          title: Context
-      type: object
+          description: A URL that identifies the kind of error, such as `https://docs.smarttouch.io/problems/404`.
+        title:
+          title: Title
+          type: string
+          description: A short summary of the kind of error, such as `Not Found`.
+        status:
+          title: Status
+          type: integer
+          description: The HTTP status code.
+        detail:
+          title: Detail
+          type: string
+          description: What went wrong with this request, in a sentence that you can show to a user.
+        instance:
+          title: Instance
+          type: string
+          description: The path of the request that failed.
+        request_id:
+          title: Request Id
+          type: string
+          description: The request's `X-Request-ID`. Quote it when you report a problem.
+        errors:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          default: null
+          title: Errors
+          description: For a 422 error, one entry for each part of the request that failed validation, with its
+            `location` and `message`.
       required:
-      - loc
-      - msg
       - type
-      title: ValidationError
+      - title
+      - status
+      - detail
+      - instance
+      - request_id
+      title: ProblemDetail
+      type: object
+      description: An error, as Problem Details (RFC 9457). Every error response uses this format, with the media
+        type `application/problem+json`.
   securitySchemes:
     HTTPBearer:
       type: http
@@ -257,3 +425,6 @@ servers:
   description: Local reference service
 - url: https://api.smarttouch.io
   description: Production placeholder
+tags:
+- name: Audit Log API v2
+  description: Read and filter the audit trail of device and deployment changes.

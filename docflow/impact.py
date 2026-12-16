@@ -92,17 +92,29 @@ def _deref(spec: dict, node, depth: int = 0, seen: tuple = ()):
     return node
 
 
+PROSE = {"description", "summary", "examples", "example", "title"}
+
+
+def _structure(node):
+    """Without prose and examples: rewording a description doesn't change what a page's call does."""
+    if isinstance(node, dict):
+        return {k: _structure(v) for k, v in node.items() if k not in PROSE}
+    if isinstance(node, list):
+        return [_structure(v) for v in node]
+    return node
+
+
 def operation_fingerprints(spec_text: str) -> dict[tuple[str, str], dict]:
-    """Each operation, fully resolved, with the path-level parameters it inherits."""
+    """Each operation, fully resolved and without its prose, with the path-level parameters it inherits."""
     spec = yaml.safe_load(spec_text) or {}
     out = {}
     for path, item in (spec.get("paths") or {}).items():
         item = item or {}
-        shared = _deref(spec, item.get("parameters") or [])
+        shared = _structure(_deref(spec, item.get("parameters") or []))
         for method, op in item.items():
             if method not in METHODS or not isinstance(op, dict):
                 continue
-            resolved = _deref(spec, op)
+            resolved = _structure(_deref(spec, op))
             out[(method, path)] = {
                 "operationId": op.get("operationId") or f"{method}_{path}",
                 "path-level parameters": shared,

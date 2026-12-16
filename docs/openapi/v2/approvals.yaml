@@ -1,0 +1,28 @@
+# Approved breaking changes to the API v2 contract (gate G-API1).
+#
+# A breaking change fails E-VERSION unless the API owner approves it here. Approve only a
+# correction: a change that makes the contract describe what the service already did, so no
+# working client breaks. Anything else ships as a new major API.
+#
+#   apis:        which documents it applies to (device, deployment, audit)
+#   status:      the response status it concerns, if any
+#   ids:         oasdiff check ids, if you want to be specific
+#   operations:  "METHOD /path" keys, if you want to be specific
+#   approved_by: the API owner's name (approvals without one don't count)
+#
+# The interface's Versioning phase records approvals for the SME role.
+
+approvals:
+- id: problem-details-422
+  version: 2.1.0
+  apis: [device, deployment, audit]
+  status: "422"
+  ids: [response-property-type-changed, response-media-type-removed]
+  reason: >-
+    Correction: validation errors were declared as FastAPI's default HTTPValidationError
+    (application/json, `detail` as a list), but main.py's validation_exception_handler has
+    always returned Problem Details (application/problem+json, `detail` as a string, the field
+    errors in `errors`). The contract now matches what clients receive.
+  evidence: services/platform-api-v2/app/main.py (validation_exception_handler)
+  approved_by: ""
+  date: ""

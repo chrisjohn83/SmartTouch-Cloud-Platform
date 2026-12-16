@@ -1,0 +1,172 @@
+# Docs layer for the Device API v2 (merged by services/platform-api-v2/scripts/export_openapi.py).
+#
+# The code decides the structure: paths, parameters, fields, constraints, and success codes.
+# This file adds what readers need: what each operation is for, what each input means, and
+# what causes each error. Error codes (400 and up) become Problem Details responses.
+#
+#   sources:  where a sentence comes from when it isn't in the code or the contract
+#             (a page, a spec, or a feature description). docflow's E-GROUND checks every
+#             sentence against the code, the contract, the recorded examples, and these sources.
+#   deprecated: {since: 2.1.0, sunset: 2027-06-30, replacement: GET /v2/...}
+#
+# After editing, run:  python services/platform-api-v2/scripts/export_openapi.py
+#                      python -m docflow api check
+
+info:
+  description: |
+    Register the devices in your SmartTouch fleet, find them by status or fleet, update
+    their metadata, and check whether each device's agent is connected.
+
+    Every request needs a bearer token in the `Authorization` header. On the local
+    reference service, the token is `demo-token`. Errors use Problem Details
+    (`application/problem+json`), and every response carries an `X-Request-ID` header
+    that you can quote when you report a problem.
+  sources: [docs/developers/windows-onboarding/authentication.md]
+
+tags:
+  Device API v2: Register, find, update, and remove devices, and check their agent status.
+
+operations:
+  GET /v2/devices:
+    description: |
+      Returns the registered devices, sorted by `id`. Filter by agent status or by fleet
+      to find, for example, the devices on the factory floor that are offline.
+
+      Results come in pages of up to 200 devices. When `meta.next_cursor` has a value,
+      send it as `cursor` to get the next page.
+    parameters:
+      status: Return only devices whose agent reports this status.
+      fleet: Return only devices in this fleet. The match is exact.
+      cursor: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
+      limit: The largest number of devices to return, from 1 to 200.
+    responses:
+      "200": A page of devices.
+      "400": The cursor is invalid or expired. Start again from the first page.
+      "401": The request has no bearer token, or the token is wrong.
+      "422": A parameter is out of range, such as a `limit` above 200 or an unknown `status`.
+
+  POST /v2/devices:
+    description: |
+      Adds a device to SmartTouch so that you can manage it and open remote sessions to it.
+      The new device starts with the agent status `unknown` until its agent connects, and
+      remote access is enabled with the `diagnostics` protocol.
+
+      SmartTouch records a `device.registered` event in the audit log.
+    requestBody: The device to register. You choose its `id`, which can't change later.
+    responses:
+      "201": The device is registered.
+      "401": The request has no bearer token, or the token is wrong.
+      "409": A device with this `id` already exists. Choose another `id`, or update the existing device with `PATCH /v2/devices/{device_id}`.
+      "422": The body doesn't match the schema, such as an `id` with uppercase letters or a field that the API doesn't accept.
+
+  GET /v2/devices/{device_id}:
+    description: |
+      Returns one device, with its fleet, labels, agent status, and remote access settings.
+    parameters:
+      device_id: The device's `id`, such as `sensor-001`.
+    responses:
+      "200": The device.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No device has this `id`. List the devices with `GET /v2/devices` to find it.
+      "422": null   # nothing to validate: the only parameter is a string in the path
+
+  PATCH /v2/devices/{device_id}:
+    description: |
+      Changes a device's display name, fleet, or labels. Send only the fields that you want
+      to change. A `labels` value replaces all the device's labels, so include the labels
+      that you want to keep.
+
+      SmartTouch records a `device.updated` event in the audit log, with the names of the
+      changed fields.
+    parameters:
+      device_id: The `id` of the device to update.
+    requestBody: The fields to change. Send at least one.
+    responses:
+      "200": The updated device.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No device has this `id`.
+      "422": The body is empty, or a field doesn't match the schema.
+
+  DELETE /v2/devices/{device_id}:
+    description: |
+      Removes a device from SmartTouch. You can't open remote sessions to it afterwards.
+      To use the device again, register it again with `POST /v2/devices`.
+
+      SmartTouch records a `device.deregistered` event in the audit log.
+    parameters:
+      device_id: The `id` of the device to remove.
+    responses:
+      "204": The device is removed. The response has no body.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No device has this `id`.
+      "422": null   # nothing to validate: the only parameter is a string in the path
+
+  GET /v2/devices/{device_id}/agent-status:
+    description: |
+      Checks whether the device's agent is connected to the remote access broker. Call it
+      before you open a remote session. When the agent is `online`, `latency_ms` shows the
+      round-trip time to the broker. Otherwise `latency_ms` is `null`.
+    parameters:
+      device_id: The `id` of the device to check.
+    responses:
+      "200": The agent's current status.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No device has this `id`.
+      "422": null   # nothing to validate: the only parameter is a string in the path
+
+schemas:
+  DeviceCreate:
+    description: A device to register.
+    properties:
+      id: Your identifier for the device. Use 3 to 64 lowercase letters, digits, and hyphens, starting with a letter or digit.
+      display_name: The name to show in the portal, up to 120 characters.
+      fleet: The fleet that the device belongs to, up to 80 characters.
+      agent_version: The version of the SmartTouch agent on the device. The default is `2.0.0`.
+      labels: Key-value pairs for grouping and filtering, such as `site` and `criticality`.
+  DeviceUpdate:
+    description: The device fields to change. Send at least one.
+    properties:
+      display_name: A new display name, up to 120 characters.
+      fleet: A new fleet, up to 80 characters.
+      labels: The complete new set of labels. It replaces the current labels.
+  Device:
+    description: A registered device.
+    properties:
+      id: The device's identifier.
+      display_name: The name shown in the portal.
+      fleet: The fleet that the device belongs to, or `null`.
+      labels: Key-value pairs for grouping and filtering.
+      agent_status: Whether the device's agent is connected. A new device is `unknown` until its agent connects.
+      agent_version: The version of the SmartTouch agent on the device.
+      last_seen_at: When the agent last connected, or `null` if it never has.
+      remote_access: How remote sessions reach the device.
+  RemoteAccessConfig:
+    description: How remote sessions reach a device.
+    properties:
+      enabled: Whether you can open remote sessions to the device.
+      broker_url: The broker that relays remote sessions.
+      allowed_protocols: The session types allowed, such as `shell` and `diagnostics`.
+  AgentStatus:
+    description: The agent's connection status. `online` means connected, `offline` means not connected, and `unknown` means it hasn't connected yet.
+  AgentStatusDetail:
+    description: The result of an agent status check.
+    properties:
+      device_id: The device that was checked.
+      agent_status: The agent's connection status.
+      last_seen_at: When the agent last connected, or `null` if it never has.
+      broker_url: The broker that the agent connects to.
+      latency_ms: The round-trip time to the broker in milliseconds, or `null` when the agent isn't `online`.
+      checked_at: When SmartTouch checked the status.
+  DeviceResponse:
+    description: One device.
+    properties:
+      data: The device.
+  DeviceListResponse:
+    description: A page of devices.
+    properties:
+      data: The devices on this page.
+      meta: Paging information.
+  AgentStatusResponse:
+    description: An agent status check.
+    properties:
+      data: The result of the check.

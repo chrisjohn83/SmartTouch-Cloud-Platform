@@ -1,0 +1,19 @@
+# Docs layer shared by every API v2 document: schemas that more than one API uses.
+# Each API's own overlay is applied first; these descriptions fill in the shared schemas.
+
+schemas:
+  ProblemDetail:
+    description: An error, as Problem Details (RFC 9457). Every error response uses this format, with the media type `application/problem+json`.
+    properties:
+      type: A URL that identifies the kind of error, such as `https://docs.smarttouch.io/problems/404`.
+      title: A short summary of the kind of error, such as `Not Found`.
+      status: The HTTP status code.
+      detail: What went wrong with this request, in a sentence that you can show to a user.
+      instance: The path of the request that failed.
+      request_id: The request's `X-Request-ID`. Quote it when you report a problem.
+      errors: For a 422 error, one entry for each part of the request that failed validation, with its `location` and `message`.
+  CursorMeta:
+    description: Paging information for a list.
+    properties:
+      limit: The page size used for this request.
+      next_cursor: Send this as `cursor` to get the next page. It's `null` on the last page.

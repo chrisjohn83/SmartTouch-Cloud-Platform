@@ -723,6 +723,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("maintain", help="freshness and coverage report")
     p.add_argument("--spec", action="append", default=None); p.add_argument("--out")
     p.set_defaults(func=cmd_maintain)
+
+    from .apidocs.cli import add_parser as add_api_parser
+    add_api_parser(sub)
     return parser
 
 

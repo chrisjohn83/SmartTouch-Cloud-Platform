@@ -1,11 +1,22 @@
 openapi: 3.1.0
 info:
   title: SmartTouch Device API v2
-  description: Register, list, inspect, update, and deregister SmartTouch devices.
+  description: 'Register the devices in your SmartTouch fleet, find them by status or fleet, update
+
+    their metadata, and check whether each device''s agent is connected.
+
+
+    Every request needs a bearer token in the `Authorization` header. On the local
+
+    reference service, the token is `demo-token`. Errors use Problem Details
+
+    (`application/problem+json`), and every response carries an `X-Request-ID` header
+
+    that you can quote when you report a problem.'
   license:
     name: Proprietary
     url: https://docs.smarttouch.io/legal/license
-  version: 2.0.0
+  version: 2.1.0
 paths:
   /v2/devices:
     get:
@@ -24,6 +35,11 @@ paths:
           - $ref: '#/components/schemas/AgentStatus'
           - type: 'null'
           title: Status
+        description: Return only devices whose agent reports this status.
+        examples:
+          online-devices:
+            summary: List the online devices in the factory-floor fleet
+            value: online
       - name: fleet
         in: query
         required: false
@@ -32,6 +48,11 @@ paths:
           - type: string
           - type: 'null'
           title: Fleet
+        description: Return only devices in this fleet. The match is exact.
+        examples:
+          online-devices:
+            summary: List the online devices in the factory-floor fleet
+            value: factory-floor
       - name: cursor
         in: query
         required: false
@@ -40,6 +61,7 @@ paths:
           - type: string
           - type: 'null'
           title: Cursor
+        description: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
       - name: limit
         in: query
         required: false
@@ -49,19 +71,77 @@ paths:
           minimum: 1
           default: 50
           title: Limit
+        description: The largest number of devices to return, from 1 to 200.
+        examples:
+          online-devices:
+            summary: List the online devices in the factory-floor fleet
+            value: 10
       responses:
         '200':
-          description: Successful Response
+          description: A page of devices.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeviceListResponse'
+              examples:
+                online-devices:
+                  summary: List the online devices in the factory-floor fleet
+                  value:
+                    data:
+                    - id: sensor-001
+                      display_name: Temperature Sensor 001
+                      fleet: factory-floor
+                      labels:
+                        site: pune
+                        criticality: high
+                      agent_status: online
+                      agent_version: 2.0.0
+                      last_seen_at: '2026-10-31T09:12:00Z'
+                      remote_access:
+                        enabled: true
+                        broker_url: wss://broker.smarttouch.local:8443
+                        allowed_protocols:
+                        - shell
+                        - diagnostics
+                    meta:
+                      limit: 10
+                      next_cursor: null
         '422':
-          description: Validation Error
+          description: A parameter is out of range, such as a `limit` above 200 or an unknown `status`.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '400':
+          description: The cursor is invalid or expired. Start again from the first page.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                no-token:
+                  summary: Call the API without a bearer token
+                  value:
+                    type: https://docs.smarttouch.io/problems/401
+                    title: Unauthorized
+                    status: 401
+                    detail: A valid bearer token is required. Use 'demo-token' for local development.
+                    instance: /v2/devices
+                    request_id: req-c9541a06124c2db4
+      description: 'Returns the registered devices, sorted by `id`. Filter by agent status or by fleet
+
+        to find, for example, the devices on the factory floor that are offline.
+
+
+        Results come in pages of up to 200 devices. When `meta.next_cursor` has a value,
+
+        send it as `cursor` to get the next page.'
     post:
       tags:
       - Device API v2
@@ -75,19 +155,87 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/DeviceCreate'
+            examples:
+              register-sensor:
+                summary: Register a new temperature sensor
+                value:
+                  id: sensor-003
+                  display_name: Temperature Sensor 003
+                  fleet: factory-floor
+                  agent_version: 2.0.0
+                  labels:
+                    site: pune
+                    criticality: medium
+              already-registered:
+                summary: Register a device that already exists
+                value:
+                  id: sensor-001
+                  display_name: Temperature Sensor 001
+        description: The device to register. You choose its `id`, which can't change later.
       responses:
         '201':
-          description: Successful Response
+          description: The device is registered.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeviceResponse'
+              examples:
+                register-sensor:
+                  summary: Register a new temperature sensor
+                  value:
+                    data:
+                      id: sensor-003
+                      display_name: Temperature Sensor 003
+                      fleet: factory-floor
+                      labels:
+                        site: pune
+                        criticality: medium
+                      agent_status: unknown
+                      agent_version: 2.0.0
+                      last_seen_at: null
+                      remote_access:
+                        enabled: true
+                        broker_url: wss://broker.smarttouch.local:8443
+                        allowed_protocols:
+                        - diagnostics
         '422':
-          description: Validation Error
+          description: The body doesn't match the schema, such as an `id` with uppercase letters or a field that
+            the API doesn't accept.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: A device with this `id` already exists. Choose another `id`, or update the existing device
+            with `PATCH /v2/devices/{device_id}`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                already-registered:
+                  summary: Register a device that already exists
+                  value:
+                    type: https://docs.smarttouch.io/problems/409
+                    title: Conflict
+                    status: 409
+                    detail: 'Device already exists: sensor-001'
+                    instance: /v2/devices
+                    request_id: req-666664139761d979
+      description: 'Adds a device to SmartTouch so that you can manage it and open remote sessions to it.
+
+        The new device starts with the agent status `unknown` until its agent connects, and
+
+        remote access is enabled with the `diagnostics` protocol.
+
+
+        SmartTouch records a `device.registered` event in the audit log.'
   /v2/devices/{device_id}:
     get:
       tags:
@@ -103,19 +251,64 @@ paths:
         schema:
           type: string
           title: Device Id
+        description: The device's `id`, such as `sensor-001`.
+        examples:
+          sensor-001:
+            summary: Get a sample device
+            value: sensor-001
+          unknown-device:
+            summary: Get a device that doesn't exist
+            value: sensor-999
       responses:
         '200':
-          description: Successful Response
+          description: The device.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeviceResponse'
-        '422':
-          description: Validation Error
+              examples:
+                sensor-001:
+                  summary: Get a sample device
+                  value:
+                    data:
+                      id: sensor-001
+                      display_name: Temperature Sensor 001
+                      fleet: factory-floor
+                      labels:
+                        site: pune
+                        criticality: high
+                      agent_status: online
+                      agent_version: 2.0.0
+                      last_seen_at: '2026-10-31T09:12:00Z'
+                      remote_access:
+                        enabled: true
+                        broker_url: wss://broker.smarttouch.local:8443
+                        allowed_protocols:
+                        - shell
+                        - diagnostics
+        '401':
+          description: The request has no bearer token, or the token is wrong.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No device has this `id`. List the devices with `GET /v2/devices` to find it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknown-device:
+                  summary: Get a device that doesn't exist
+                  value:
+                    type: https://docs.smarttouch.io/problems/404
+                    title: Not Found
+                    status: 404
+                    detail: 'Device not found: sensor-999'
+                    instance: /v2/devices/sensor-999
+                    request_id: req-6de82c29a7f6bf2d
+      description: Returns one device, with its fleet, labels, agent status, and remote access settings.
     patch:
       tags:
       - Device API v2
@@ -130,25 +323,79 @@ paths:
         schema:
           type: string
           title: Device Id
+        description: The `id` of the device to update.
+        examples:
+          relabel:
+            summary: Change a device's labels
+            value: sensor-003
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/DeviceUpdate'
+            examples:
+              relabel:
+                summary: Change a device's labels
+                value:
+                  labels:
+                    site: pune
+                    criticality: high
+        description: The fields to change. Send at least one.
       responses:
         '200':
-          description: Successful Response
+          description: The updated device.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeviceResponse'
+              examples:
+                relabel:
+                  summary: Change a device's labels
+                  value:
+                    data:
+                      id: sensor-003
+                      display_name: Temperature Sensor 003
+                      fleet: factory-floor
+                      labels:
+                        site: pune
+                        criticality: high
+                      agent_status: unknown
+                      agent_version: 2.0.0
+                      last_seen_at: null
+                      remote_access:
+                        enabled: true
+                        broker_url: wss://broker.smarttouch.local:8443
+                        allowed_protocols:
+                        - diagnostics
         '422':
-          description: Validation Error
+          description: The body is empty, or a field doesn't match the schema.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No device has this `id`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Changes a device''s display name, fleet, or labels. Send only the fields that you want
+
+        to change. A `labels` value replaces all the device''s labels, so include the labels
+
+        that you want to keep.
+
+
+        SmartTouch records a `device.updated` event in the audit log, with the names of the
+
+        changed fields.'
     delete:
       tags:
       - Device API v2
@@ -163,15 +410,32 @@ paths:
         schema:
           type: string
           title: Device Id
+        description: The `id` of the device to remove.
+        examples:
+          deregister:
+            summary: Remove the sensor registered above
+            value: sensor-003
       responses:
         '204':
-          description: Successful Response
-        '422':
-          description: Validation Error
+          description: The device is removed. The response has no body.
+        '401':
+          description: The request has no bearer token, or the token is wrong.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No device has this `id`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Removes a device from SmartTouch. You can''t open remote sessions to it afterwards.
+
+        To use the device again, register it again with `POST /v2/devices`.
+
+
+        SmartTouch records a `device.deregistered` event in the audit log.'
   /v2/devices/{device_id}/agent-status:
     get:
       tags:
@@ -187,19 +451,46 @@ paths:
         schema:
           type: string
           title: Device Id
+        description: The `id` of the device to check.
+        examples:
+          online-agent:
+            summary: Check an online agent
+            value: sensor-001
       responses:
         '200':
-          description: Successful Response
+          description: The agent's current status.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentStatusResponse'
-        '422':
-          description: Validation Error
+              examples:
+                online-agent:
+                  summary: Check an online agent
+                  value:
+                    data:
+                      device_id: sensor-001
+                      agent_status: online
+                      last_seen_at: '2026-10-31T09:12:00Z'
+                      broker_url: wss://broker.smarttouch.local:8443
+                      latency_ms: 12
+                      checked_at: '2026-11-02T10:15:00Z'
+        '401':
+          description: The request has no bearer token, or the token is wrong.
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: No device has this `id`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      description: 'Checks whether the device''s agent is connected to the remote access broker. Call it
+
+        before you open a remote session. When the agent is `online`, `latency_ms` shows the
+
+        round-trip time to the broker. Otherwise `latency_ms` is `null`.'
 components:
   schemas:
     AgentStatus:
@@ -209,31 +500,39 @@ components:
       - offline
       - unknown
       title: AgentStatus
+      description: The agent's connection status. `online` means connected, `offline` means not connected, and `unknown`
+        means it hasn't connected yet.
     AgentStatusDetail:
       properties:
         device_id:
           type: string
           title: Device Id
+          description: The device that was checked.
         agent_status:
           $ref: '#/components/schemas/AgentStatus'
+          description: The agent's connection status.
         last_seen_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Last Seen At
+          description: When the agent last connected, or `null` if it never has.
         broker_url:
           type: string
           title: Broker Url
+          description: The broker that the agent connects to.
         latency_ms:
           anyOf:
           - type: integer
           - type: 'null'
           title: Latency Ms
+          description: The round-trip time to the broker in milliseconds, or `null` when the agent isn't `online`.
         checked_at:
           type: string
           format: date-time
           title: Checked At
+          description: When SmartTouch checked the status.
       type: object
       required:
       - device_id
@@ -241,59 +540,73 @@ components:
       - broker_url
       - checked_at
       title: AgentStatusDetail
+      description: The result of an agent status check.
     AgentStatusResponse:
       properties:
         data:
           $ref: '#/components/schemas/AgentStatusDetail'
+          description: The result of the check.
       type: object
       required:
       - data
       title: AgentStatusResponse
+      description: An agent status check.
     CursorMeta:
       properties:
         limit:
           type: integer
           title: Limit
+          description: The page size used for this request.
         next_cursor:
           anyOf:
           - type: string
           - type: 'null'
           title: Next Cursor
+          description: Send this as `cursor` to get the next page. It's `null` on the last page.
       type: object
       required:
       - limit
       title: CursorMeta
+      description: Paging information for a list.
     Device:
       properties:
         id:
           type: string
           title: Id
+          description: The device's identifier.
         display_name:
           type: string
           title: Display Name
+          description: The name shown in the portal.
         fleet:
           anyOf:
           - type: string
           - type: 'null'
           title: Fleet
+          description: The fleet that the device belongs to, or `null`.
         labels:
           additionalProperties:
             type: string
           type: object
           title: Labels
+          description: Key-value pairs for grouping and filtering.
         agent_status:
           $ref: '#/components/schemas/AgentStatus'
+          description: Whether the device's agent is connected. A new device is `unknown` until its agent connects.
         agent_version:
           type: string
           title: Agent Version
+          description: The version of the SmartTouch agent on the device.
         last_seen_at:
           anyOf:
           - type: string
             format: date-time
           - type: 'null'
           title: Last Seen At
+          description: When the agent last connected, or `null` if it never has.
         remote_access:
           $ref: '#/components/schemas/RemoteAccessConfig'
+          description: How remote sessions reach the device.
       type: object
       required:
       - id
@@ -302,6 +615,7 @@ components:
       - agent_version
       - remote_access
       title: Device
+      description: A registered device.
     DeviceCreate:
       properties:
         id:
@@ -310,33 +624,40 @@ components:
           title: Id
           examples:
           - sensor-003
+          description: Your identifier for the device. Use 3 to 64 lowercase letters, digits, and hyphens, starting
+            with a letter or digit.
         display_name:
           type: string
           maxLength: 120
           minLength: 1
           title: Display Name
+          description: The name to show in the portal, up to 120 characters.
         fleet:
           anyOf:
           - type: string
             maxLength: 80
           - type: 'null'
           title: Fleet
+          description: The fleet that the device belongs to, up to 80 characters.
         agent_version:
           type: string
           maxLength: 40
           title: Agent Version
           default: 2.0.0
+          description: The version of the SmartTouch agent on the device. The default is `2.0.0`.
         labels:
           additionalProperties:
             type: string
           type: object
           title: Labels
+          description: Key-value pairs for grouping and filtering, such as `site` and `criticality`.
       additionalProperties: false
       type: object
       required:
       - id
       - display_name
       title: DeviceCreate
+      description: A device to register.
     DeviceListResponse:
       properties:
         data:
@@ -344,21 +665,26 @@ components:
             $ref: '#/components/schemas/Device'
           type: array
           title: Data
+          description: The devices on this page.
         meta:
           $ref: '#/components/schemas/CursorMeta'
+          description: Paging information.
       type: object
       required:
       - data
       - meta
       title: DeviceListResponse
+      description: A page of devices.
     DeviceResponse:
       properties:
         data:
           $ref: '#/components/schemas/Device'
+          description: The device.
       type: object
       required:
       - data
       title: DeviceResponse
+      description: One device.
     DeviceUpdate:
       properties:
         display_name:
@@ -368,12 +694,14 @@ components:
             minLength: 1
           - type: 'null'
           title: Display Name
+          description: A new display name, up to 120 characters.
         fleet:
           anyOf:
           - type: string
             maxLength: 80
           - type: 'null'
           title: Fleet
+          description: A new fleet, up to 80 characters.
         labels:
           anyOf:
           - additionalProperties:
@@ -381,63 +709,82 @@ components:
             type: object
           - type: 'null'
           title: Labels
+          description: The complete new set of labels. It replaces the current labels.
       additionalProperties: false
       type: object
       title: DeviceUpdate
-    HTTPValidationError:
-      properties:
-        detail:
-          items:
-            $ref: '#/components/schemas/ValidationError'
-          type: array
-          title: Detail
-      type: object
-      title: HTTPValidationError
+      description: The device fields to change. Send at least one.
     RemoteAccessConfig:
       properties:
         enabled:
           type: boolean
           title: Enabled
+          description: Whether you can open remote sessions to the device.
         broker_url:
           type: string
           title: Broker Url
+          description: The broker that relays remote sessions.
         allowed_protocols:
           items:
             type: string
           type: array
           title: Allowed Protocols
+          description: The session types allowed, such as `shell` and `diagnostics`.
       type: object
       required:
       - enabled
       - broker_url
       - allowed_protocols
       title: RemoteAccessConfig
-    ValidationError:
+      description: How remote sessions reach a device.
+    ProblemDetail:
       properties:
-        loc:
-          items:
-            anyOf:
-            - type: string
-            - type: integer
-          type: array
-          title: Location
-        msg:
-          type: string
-          title: Message
         type:
+          title: Type
           type: string
-          title: Error Type
-        input:
-          title: Input
-        ctx:
-          type: object
-          title: Context
-      type: object
+          description: A URL that identifies the kind of error, such as `https://docs.smarttouch.io/problems/404`.
+        title:
+          title: Title
+          type: string
+          description: A short summary of the kind of error, such as `Not Found`.
+        status:
+          title: Status
+          type: integer
+          description: The HTTP status code.
+        detail:
+          title: Detail
+          type: string
+          description: What went wrong with this request, in a sentence that you can show to a user.
+        instance:
+          title: Instance
+          type: string
+          description: The path of the request that failed.
+        request_id:
+          title: Request Id
+          type: string
+          description: The request's `X-Request-ID`. Quote it when you report a problem.
+        errors:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          default: null
+          title: Errors
+          description: For a 422 error, one entry for each part of the request that failed validation, with its
+            `location` and `message`.
       required:
-      - loc
-      - msg
       - type
-      title: ValidationError
+      - title
+      - status
+      - detail
+      - instance
+      - request_id
+      title: ProblemDetail
+      type: object
+      description: An error, as Problem Details (RFC 9457). Every error response uses this format, with the media
+        type `application/problem+json`.
   securitySchemes:
     HTTPBearer:
       type: http
@@ -447,3 +794,6 @@ servers:
   description: Local reference service
 - url: https://api.smarttouch.io
   description: Production placeholder
+tags:
+- name: Device API v2
+  description: Register, find, update, and remove devices, and check their agent status.

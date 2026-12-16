@@ -82,6 +82,8 @@ nav:
       - Audit Log API:
           - V1: api-reference/audit-log-api.md
           - V2: api-reference/audit-log-api-v2.md
+      - Versioning and deprecation: api-reference/versioning.md
+      - Changelog: api-reference/changelog.md
   - API Playground:
       - Overview: playground/index.md
       - Device API:

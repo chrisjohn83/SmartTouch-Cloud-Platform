@@ -1,0 +1,176 @@
+# Playground test data for the Device API v2: one step per example request, run in order
+# against a fresh sandbox (python -m docflow api examples --start-services).
+#
+#   operation, name, summary   which operation, the example's key, and the label readers see
+#   path, query, body          what to send; auth: false sends no token
+#   status                     the status the service must return
+#   response                   what it returned, recorded by --record (review it in the PR)
+#   document: false            a setup step: runs, but isn't shown as an example
+#
+# Steps share one sandbox, in order, so a step can use what an earlier one created.
+
+steps:
+- operation: GET /v2/devices
+  name: online-devices
+  summary: List the online devices in the factory-floor fleet
+  query:
+    status: online
+    fleet: factory-floor
+    limit: 10
+  status: 200
+  response:
+    data:
+    - id: sensor-001
+      display_name: Temperature Sensor 001
+      fleet: factory-floor
+      labels:
+        site: pune
+        criticality: high
+      agent_status: online
+      agent_version: 2.0.0
+      last_seen_at: '2026-10-31T09:12:00Z'
+      remote_access:
+        enabled: true
+        broker_url: wss://broker.smarttouch.local:8443
+        allowed_protocols:
+        - shell
+        - diagnostics
+    meta:
+      limit: 10
+      next_cursor: null
+- operation: POST /v2/devices
+  name: register-sensor
+  summary: Register a new temperature sensor
+  body:
+    id: sensor-003
+    display_name: Temperature Sensor 003
+    fleet: factory-floor
+    agent_version: 2.0.0
+    labels:
+      site: pune
+      criticality: medium
+  status: 201
+  response:
+    data:
+      id: sensor-003
+      display_name: Temperature Sensor 003
+      fleet: factory-floor
+      labels:
+        site: pune
+        criticality: medium
+      agent_status: unknown
+      agent_version: 2.0.0
+      last_seen_at: null
+      remote_access:
+        enabled: true
+        broker_url: wss://broker.smarttouch.local:8443
+        allowed_protocols:
+        - diagnostics
+- operation: POST /v2/devices
+  name: already-registered
+  summary: Register a device that already exists
+  body:
+    id: sensor-001
+    display_name: Temperature Sensor 001
+  status: 409
+  response:
+    type: https://docs.smarttouch.io/problems/409
+    title: Conflict
+    status: 409
+    detail: 'Device already exists: sensor-001'
+    instance: /v2/devices
+    request_id: req-666664139761d979
+- operation: GET /v2/devices/{device_id}
+  name: sensor-001
+  summary: Get a sample device
+  path:
+    device_id: sensor-001
+  status: 200
+  response:
+    data:
+      id: sensor-001
+      display_name: Temperature Sensor 001
+      fleet: factory-floor
+      labels:
+        site: pune
+        criticality: high
+      agent_status: online
+      agent_version: 2.0.0
+      last_seen_at: '2026-10-31T09:12:00Z'
+      remote_access:
+        enabled: true
+        broker_url: wss://broker.smarttouch.local:8443
+        allowed_protocols:
+        - shell
+        - diagnostics
+- operation: GET /v2/devices/{device_id}
+  name: unknown-device
+  summary: Get a device that doesn't exist
+  path:
+    device_id: sensor-999
+  status: 404
+  response:
+    type: https://docs.smarttouch.io/problems/404
+    title: Not Found
+    status: 404
+    detail: 'Device not found: sensor-999'
+    instance: /v2/devices/sensor-999
+    request_id: req-6de82c29a7f6bf2d
+- operation: PATCH /v2/devices/{device_id}
+  name: relabel
+  summary: Change a device's labels
+  path:
+    device_id: sensor-003
+  body:
+    labels:
+      site: pune
+      criticality: high
+  status: 200
+  response:
+    data:
+      id: sensor-003
+      display_name: Temperature Sensor 003
+      fleet: factory-floor
+      labels:
+        site: pune
+        criticality: high
+      agent_status: unknown
+      agent_version: 2.0.0
+      last_seen_at: null
+      remote_access:
+        enabled: true
+        broker_url: wss://broker.smarttouch.local:8443
+        allowed_protocols:
+        - diagnostics
+- operation: GET /v2/devices/{device_id}/agent-status
+  name: online-agent
+  summary: Check an online agent
+  path:
+    device_id: sensor-001
+  status: 200
+  response:
+    data:
+      device_id: sensor-001
+      agent_status: online
+      last_seen_at: '2026-10-31T09:12:00Z'
+      broker_url: wss://broker.smarttouch.local:8443
+      latency_ms: 12
+      checked_at: '2026-11-02T10:15:00Z'
+- operation: DELETE /v2/devices/{device_id}
+  name: deregister
+  summary: Remove the sensor registered above
+  path:
+    device_id: sensor-003
+  status: 204
+- operation: GET /v2/devices
+  name: no-token
+  summary: Call the API without a bearer token
+  auth: false
+  status: 401
+  response:
+    type: https://docs.smarttouch.io/problems/401
+    title: Unauthorized
+    status: 401
+    detail: A valid bearer token is required. Use 'demo-token' for local development.
+    instance: /v2/devices
+    request_id: req-c9541a06124c2db4

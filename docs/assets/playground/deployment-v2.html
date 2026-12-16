@@ -20,7 +20,14 @@
         hideClientButton: false,
         modelsSectionLabel: 'Schemas',
         defaultHttpClient: { targetKey: 'shell', clientKey: 'curl' },
-        agent: { disabled: true }
+        agent: { disabled: true },
+        // Sandbox only: the local reference service accepts the development token demo-token.
+        // Every operation opens with the example values from docs/openapi/v2/examples.
+        authentication: {
+          preferredSecurityScheme: 'HTTPBearer',
+          securitySchemes: { HTTPBearer: { token: 'demo-token' } },
+          http: { bearer: { token: 'demo-token' } }
+        }
       }
     );
   </script>

@@ -1,0 +1,105 @@
+# docflow API docs framework: the API track's own workflow, interface (/api-docs), and
+# governance, on the shared docflow engine. `python -m docflow api --help` lists the checks.
+#
+# The contract comes from code (FastAPI). Writers own the docs layer (overlays/ and
+# examples/), the guides, and the changelog; SMEs review each operation.
+
+version_file: services/platform-api-v2/app/version.py
+export: python scripts/export_openapi.py          # run in services/platform-api-v2
+export_cwd: services/platform-api-v2
+service: v2-api                                    # exec.yaml services: started fresh for examples
+base_url: http://127.0.0.1:8090
+token: demo-token
+changelog: docs/api-reference/changelog.md
+policy_page: docs/api-reference/versioning.md
+reviews: docs/openapi/v2/reviews.yaml
+approvals: docs/openapi/v2/approvals.yaml          # approved breaking changes (API owner decision)
+
+code_common:                                       # evidence for every operation
+  - services/platform-api-v2/app/models.py
+  - services/platform-api-v2/app/security.py
+  - services/platform-api-v2/app/store.py
+  - services/platform-api-v2/app/main.py
+
+apis:
+  device:
+    title: Device API v2
+    spec: docs/openapi/v2/device-api.yaml
+    asset: docs/assets/openapi/device-api-v2.yaml
+    overlay: docs/openapi/v2/overlays/device-api.yaml
+    examples: docs/openapi/v2/examples/device-api.yaml
+    code: services/platform-api-v2/app/routers/devices.py
+    reference_page: docs/api-reference/device-api-v2.md
+    reference_html: docs/assets/apis/device-api-v2.html
+    playground_page: docs/playground/device-api-v2.md
+    playground_html: docs/assets/playground/device-v2.html
+  deployment:
+    title: Deployment API v2
+    spec: docs/openapi/v2/deployment-api.yaml
+    asset: docs/assets/openapi/deployment-api-v2.yaml
+    overlay: docs/openapi/v2/overlays/deployment-api.yaml
+    examples: docs/openapi/v2/examples/deployment-api.yaml
+    code: services/platform-api-v2/app/routers/deployments.py
+    reference_page: docs/api-reference/deployment-api-v2.md
+    reference_html: docs/assets/apis/deployment-api-v2.html
+    playground_page: docs/playground/deployment-api-v2.md
+    playground_html: docs/assets/playground/deployment-v2.html
+  audit:
+    title: Audit Log API v2
+    spec: docs/openapi/v2/audit-log-api.yaml
+    asset: docs/assets/openapi/audit-log-api-v2.yaml
+    overlay: docs/openapi/v2/overlays/audit-log-api.yaml
+    examples: docs/openapi/v2/examples/audit-log-api.yaml
+    code: services/platform-api-v2/app/routers/audit.py
+    reference_page: docs/api-reference/audit-log-api-v2.md
+    reference_html: docs/assets/apis/audit-log-api-v2.html
+    playground_page: docs/playground/audit-log-api-v2.md
+    playground_html: docs/assets/playground/audit-log-v2.html
+
+# The four kinds of API documentation, and the pages that make up each.
+doc_types:
+  reference:
+    title: API reference and playground
+    purpose: Every operation, parameter, field, and error, with examples that run on a fresh sandbox.
+    pages: ["docs/api-reference/*-v2.md", "docs/playground/*-v2.md"]
+  onboarding:
+    title: Developer onboarding and quickstarts
+    purpose: From nothing to a first successful call, then the main tasks end to end.
+    pages: ["docs/developers/windows-onboarding/index.md", "docs/developers/windows-onboarding/prerequisites.md",
+            "docs/developers/windows-onboarding/platform-concepts.md", "docs/developers/windows-onboarding/first-api-call.md",
+            "docs/developers/get-started/windows-device-api/*.md", "docs/developers/get-started/windows-deployment-api/*.md"]
+    must_cover: [GET /v2/devices]
+  auth:
+    title: Authentication and authorization
+    purpose: How to get and send a token, what each operation needs, and how to fix 401 and 403 errors.
+    pages: ["docs/developers/windows-onboarding/authentication.md", "docs/developers/windows-onboarding/common-errors.md"]
+    must_mention: ["Authorization", "Bearer", "401"]
+  usage:
+    title: Usage guides, versioning, and changelog
+    purpose: Task guides that use the operations together, the versioning policy, and what changed in each version.
+    pages: ["docs/developers/get-started/windows-device-api/*.md", "docs/developers/get-started/windows-deployment-api/*.md",
+            "docs/developers/windows-secrets-config/deployment-request-schema.md",
+            "docs/api-reference/versioning.md", "docs/api-reference/changelog.md"]
+
+# Versioning policy (E-VERSION). Patch: documentation only. Minor: additive, or an approved
+# correction. Major: breaking, released as a new major API.
+versioning:
+  min_deprecation_days: 90           # sunset at least this long after the deprecation release
+  oasdiff_fail_on: ERR
+
+# The per-operation review (gate G-API2). Each item is a question the reviewer answers.
+review:
+  required_for_publish: false        # true: docs-gate fails while an operation is unreviewed or stale
+  checklist:
+    - {id: purpose, who: writer, ask: "The description says what the operation does and why a developer calls it."}
+    - {id: inputs, who: writer, ask: "Every parameter and body field says what it accepts, its default, and its limits."}
+    - {id: errors, who: writer, ask: "Each error says what causes it and what to do."}
+    - {id: example, who: writer, ask: "The playground example works on a fresh sandbox and shows a realistic result."}
+    - {id: needs, who: sme, ask: "The explanation fits what developers use this operation for."}
+    - {id: accuracy, who: sme, ask: "The behaviour described matches the service, including the side effects."}
+
+# Reference facts: standards and terms an SME has approved as evidence for E-GROUND, for
+# sentences that cite them rather than the code.
+references:
+  - "ISO 8601: the date and time format of every timestamp, such as 2026-10-31T09:12:00Z"
+  - "RFC 9457: Problem Details for HTTP APIs, the format of every error (application/problem+json)"

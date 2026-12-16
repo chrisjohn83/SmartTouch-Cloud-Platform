@@ -15,21 +15,23 @@ tracks:
     evals: [E-STRUCTURE, E-PROCEDURE, E-CLAIMS, E-COVERAGE, E-DITA, E-REUSE, E-STYLE, E-OUTLINE, E-JUDGE, E-IMPACT, E-EXEC]
     impact: "Code, script, and configuration paths mapped to the pages that describe them (docflow/impact_map.yaml and page front matter `describes:`)."
     execution: "Procedure blocks that writers mark with an exec comment run in order on a fresh Windows runner, with the expected results checked."
-    ci_categories_excluded: [API contract]
+    ci_categories_excluded: [API contract, API docs, API versioning]
 
   api:
     name: API docs
     summary: API how-to guides, quickstarts, and API reference.
     profiles: [api-how-to, api-reference]
     style_guide: google
-    evals: [E-STRUCTURE, E-PROCEDURE, E-CLAIMS, E-COVERAGE, E-CONTRACT, E-DITA, E-REUSE, E-STYLE, E-OUTLINE, E-JUDGE, E-IMPACT, E-EXEC]
+    evals: [E-STRUCTURE, E-PROCEDURE, E-CLAIMS, E-COVERAGE, E-CONTRACT, E-DITA, E-REUSE, E-STYLE, E-OUTLINE, E-JUDGE, E-IMPACT, E-EXEC,
+            E-REFERENCE, E-GROUND, E-EXAMPLES, E-VERSION, E-REVIEW, E-GUIDES]
+    framework: /api-docs   # the API docs framework's own interface (docflow/apidocs.yaml)
     impact: "OpenAPI operations changed since the merge base (including shared path-level parameters and referenced schemas) mapped to every page that calls or names them."
     execution: "Every documented call to the local V2 API runs, in page order, against a fresh instance of the reference service, with the expected results checked."
     ci_categories_excluded: []
 
 # Pages outside a brief: first matching glob wins; otherwise `default`.
 paths:
-  api: ["docs/developers/api-reference/**", "docs/developers/api-playground/**", "docs/api-reference/**", "docs/playground/**", "docs/openapi/**",
-        "docs/developers/windows-onboarding/first-api-call.md",
+  api: ["docs/api-reference/**", "docs/playground/**", "docs/openapi/**",
+        "docs/developers/windows-onboarding/**", "docs/developers/windows-secrets-config/deployment-request-schema.md",
         "docs/developers/get-started/windows-device-api/**", "docs/developers/get-started/windows-deployment-api/**"]
 default: general

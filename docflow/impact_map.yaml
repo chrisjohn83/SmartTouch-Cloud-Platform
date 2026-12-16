@@ -55,9 +55,22 @@ code_to_docs:
   - why: Audit Log API behavior
     paths: ["services/platform-api-v2/app/routers/audit.py"]
     pages:
-      - docs/developers/api-playground/audit-log.md
+      - docs/playground/audit-log-api-v2.md
+      - docs/api-reference/audit-log-api-v2.md
 
   - why: How the API reference is generated
-    paths: ["services/platform-api-v2/scripts/export_openapi.py", "scripts/build-api-docs.ps1"]
+    paths: ["services/platform-api-v2/scripts/export_openapi.py", "services/platform-api-v2/scripts/docs_layer.py",
+            "scripts/build-api-docs.ps1", "docs/openapi/v2/overlays/**", "docs/openapi/v2/examples/**"]
     pages:
-      - docs/developers/api-reference/Device-api.md
+      - docs/api-reference/device-api-v2.md
+      - docs/api-reference/deployment-api-v2.md
+      - docs/api-reference/audit-log-api-v2.md
+      - docs/playground/device-api-v2.md
+      - docs/playground/deployment-api-v2.md
+      - docs/playground/audit-log-api-v2.md
+
+  - why: The API version and its policy
+    paths: ["services/platform-api-v2/app/version.py", "docs/openapi/v2/approvals.yaml"]
+    pages:
+      - docs/api-reference/changelog.md
+      - docs/api-reference/versioning.md

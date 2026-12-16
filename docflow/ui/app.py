@@ -727,3 +727,9 @@ def library() -> dict:
         sections = re.findall(r"--8<--\s+\[start:([\w.-]+)\]", path.read_text(encoding="utf-8"))
         snippets.append({"name": path.name, "sections": sections})
     return {"keys": lib.keys, "snippets": snippets, "attributes": lib.attributes}
+
+
+# --- the API docs framework's own interface (/api-docs) -------------------------------
+from .api_docs import router as api_docs_router  # noqa: E402  (needs the helpers above)
+
+app.include_router(api_docs_router)

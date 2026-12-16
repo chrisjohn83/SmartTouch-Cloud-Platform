@@ -52,6 +52,7 @@ python -m docflow maintain                    # freshness, coverage, and guardra
 python -m docflow ui                          # the docflow interface: every phase in the browser
 python -m docflow impact --base origin/main    # pages to review for what this branch changed
 python -m docflow exec --track api --start-services   # run the documented API examples
+python -m docflow api check --base origin/main        # the API docs framework's checks (see below)
 python -m pytest -q docflow/tests
 ```
 
@@ -115,11 +116,77 @@ its own output types, style guide, evals, impact detection, and way of running e
 | Style guide | Microsoft Writing Style Guide | Google developer documentation style guide |
 | Docs impact (E-IMPACT) | Changed code, script, and config paths → pages, through `impact_map.yaml` and front matter `describes:` | Changed OpenAPI operations → every page that calls or names them |
 | Examples (E-EXEC) | Blocks marked `<!-- exec -->` run on a fresh Windows runner | Every call to the local V2 API runs against a fresh reference service |
-| Extra checks | | E-CONTRACT, OpenAPI lint, breaking changes, conformance |
+| Extra checks | | E-CONTRACT, OpenAPI lint, breaking changes, conformance, and the API docs framework: E-REFERENCE, E-GROUND, E-EXAMPLES, E-VERSION, E-REVIEW, E-GUIDES, in its own interface at `/api-docs` |
 
 A request picks its track at intake, and the track limits its output types. A page outside
 a brief gets its track from `paths` in `tracks.yaml` (front matter `track:` overrides it),
 and its style guide follows the track. The Governance page can show either track or both.
+
+## The API docs framework
+
+The API track has its own workflow, interface, and governance on the same engine
+(`apidocs.yaml`, `apidocs/`). Open it with `python -m docflow ui` at
+`http://127.0.0.1:8100/api-docs`, or with the **API docs** switch in the top bar.
+
+It covers four kinds of API documentation: the reference and playground; onboarding and
+quickstarts; authentication and authorization; and usage guides, versioning, and the
+changelog.
+
+### Who owns what
+
+| Layer | Owner | Where |
+|---|---|---|
+| Structure: paths, parameters, fields, limits, success codes | Engineers (the code) | `services/platform-api-v2/app` (FastAPI) |
+| Words: descriptions, errors, deprecations | Writers | `docs/openapi/v2/overlays/<api>.yaml`, `_shared.yaml` |
+| Test data: one example step per request, with the recorded response | Writers | `docs/openapi/v2/examples/<api>.yaml` |
+| The version | API owner | `services/platform-api-v2/app/version.py` |
+| Approved breaking corrections | API owner | `docs/openapi/v2/approvals.yaml` |
+| Per-operation reviews | Writer and SME | `docs/openapi/v2/reviews.yaml` (written by the interface) |
+
+`services/platform-api-v2/scripts/export_openapi.py` merges the docs layer into the
+generated contract, so the committed documents are always code + docs layer, and the
+drift check (`--check`, or `git diff --exit-code`) still holds. The docs layer can't add a
+path, a field, or a success code: when the code changes, the export fails until the docs
+layer follows.
+
+### Phases
+
+| Phase | What happens | Eval or gate |
+|---|---|---|
+| Contract | Operations per API, and the errors the code can return (read from the routers with `ast`) against what the contract declares | E-REFERENCE |
+| Reference | Descriptions for every operation, parameter, body, and field; errors as Problem Details | E-REFERENCE |
+| Grounding | Every sentence traced to the code, the contract, the recorded examples, cited sources, or the docs (RAG, or a local index); invented specifics fail; the rest goes to the SME | E-GROUND |
+| Google style | The Google style rules on the descriptions inside the contract | E-STYLE |
+| Playground data | Test data from the sandbox seed; the exporter makes it the reference's examples and the playground's prefilled values, with `demo-token` filled in | E-EXAMPLES |
+| Guides | Onboarding, auth, and usage pages; which operations each uses; one click starts a docflow request (API track) for a missing usage guide | E-GUIDES, E-EXEC |
+| Versioning | oasdiff against the merge base; the bump the changes need; approvals; deprecations; the changelog | E-VERSION, G-API1 |
+| Review | A checklist per operation for the writer and the SME; stale when the operation changes | E-REVIEW, G-API2 |
+| Publish | The export, the playground copy, the Scalar reference and playground, the pages in the navigation | G4 |
+
+### Commands
+
+```bash
+python -m docflow api check --base origin/main     # everything offline + E-VERSION; fails on errors
+python -m docflow api coverage                     # E-REFERENCE
+python -m docflow api ground                       # E-GROUND and Google style
+python -m docflow api examples --start-services    # E-EXAMPLES on a fresh sandbox; --record writes the responses
+python -m docflow api version --base origin/main   # E-VERSION (oasdiff if it's on PATH)
+python -m docflow api changelog --write            # draft the new version's changelog section
+python -m docflow api guides                       # E-GUIDES
+python -m docflow api reviews                      # G-API2 state
+```
+
+CI: `.github/workflows/api-docs.yml` runs `api check` (with oasdiff) and the live examples
+on every pull request that touches the API, its docs layer, or its pages.
+
+### Versioning policy
+
+Patch for documentation only; minor for additions, deprecations, and approved corrections;
+breaking changes ship as a new major API. A correction is a breaking change in the contract
+that makes it describe what the service already did. The API owner approves it in
+`approvals.yaml` (the interface's Versioning phase does this for the SME role), with the
+reason. Deprecations need `since`, `sunset` (at least 90 days later), and a `replacement`.
+The published policy is `docs/api-reference/versioning.md`.
 
 ## Docs impact (E-IMPACT)
 

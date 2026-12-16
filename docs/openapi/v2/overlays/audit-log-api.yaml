@@ -1,0 +1,76 @@
+# Docs layer for the Audit Log API v2 (merged by services/platform-api-v2/scripts/export_openapi.py).
+# See device-api.yaml in this folder for the format.
+
+info:
+  description: |
+    Find out who did what, and when. SmartTouch records an audit event each time someone
+    registers, updates, or removes a device, and each time someone deploys, rolls back, or
+    removes a service or changes its canary. You can read and filter the events, but
+    nobody can change or delete them.
+
+    Every request needs a bearer token in the `Authorization` header; on the local
+    reference service, the token is `demo-token`. Errors use Problem Details
+    (`application/problem+json`).
+  sources: [docs/developers/windows-onboarding/authentication.md]
+
+tags:
+  Audit Log API v2: Read and filter the audit trail of device and deployment changes.
+
+operations:
+  GET /v2/audit/events:
+    description: |
+      Returns audit events, newest first. Combine filters to answer questions such as "who
+      rolled back `remote-access-service` this week?": every filter that you send must match.
+
+      Results come in pages of up to 500 events. When `meta.next_cursor` has a value, send it
+      as `cursor` to get the next page.
+    parameters:
+      event: Return only events of this type, such as `device.registered` or `service.deployed`.
+      actor: Return only events caused by this user or system, such as `system`.
+      resource_type: Return only events about this kind of resource, `device` or `service`.
+      resource_id: Return only events about this resource, such as `sensor-001`.
+      outcome: Return only events with this outcome, `success` or `failure`.
+      since: Return only events at or after this time (ISO 8601).
+      until: Return only events before this time (ISO 8601).
+      cursor: The `meta.next_cursor` value from the previous page. Leave it out for the first page.
+      limit: The largest number of events to return, from 1 to 500.
+    responses:
+      "200": A page of audit events.
+      "400": The cursor is invalid or expired. Start again from the first page.
+      "401": The request has no bearer token, or the token is wrong.
+      "422": A parameter is out of range or badly formed, such as an `outcome` other than `success` or `failure`.
+
+  GET /v2/audit/events/{entry_id}:
+    description: |
+      Returns one audit event, including its `details`: for example, the environment and
+      revision of a deployment.
+    parameters:
+      entry_id: The event's `id`, such as `audit-001`.
+    responses:
+      "200": The audit event.
+      "401": The request has no bearer token, or the token is wrong.
+      "404": No audit event has this `id`.
+      "422": null   # nothing to validate: the only parameter is a string in the path
+
+schemas:
+  AuditEvent:
+    description: Something that someone did to a device or a service.
+    properties:
+      id: The event's identifier.
+      event: What happened, such as `device.registered` or `service.rolled_back`.
+      actor: Who did it. Automatic changes show `system`.
+      resource_type: The kind of resource that changed, `device` or `service`.
+      resource_id: The device `id` or service name that changed.
+      outcome: Whether the action succeeded, `success` or `failure`.
+      timestamp: When it happened.
+      request_id: The `X-Request-ID` of the API request that caused the event.
+      details: More about the change, such as the `environment` and `revision` of a deployment.
+  AuditEventResponse:
+    description: One audit event.
+    properties:
+      data: The audit event.
+  AuditEventListResponse:
+    description: A page of audit events.
+    properties:
+      data: The events on this page, newest first.
+      meta: Paging information.
