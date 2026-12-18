@@ -1,0 +1,21 @@
+
+terms:
+  - term: "Device Agent"
+    definition: "Lightweight background service installed on an edge device to maintain connectivity with SmartTouch Cloud."
+    forbidden_synonyms: ["Client Daemon", "Edge Worker", "Device Client"]
+    api_field_mapping: "agent_id"
+
+  - term: "Remote Access Session"
+    definition: "Temporary, encrypted tunnel established between an operator and a registered device."
+    forbidden_synonyms: ["SSH Tunnel", "Live Connection", "Remote Link"]
+    api_field_mapping: "session_id"
+
+  - term: "Deployment"
+    definition: "Packaged IoT service configuration pushed to one or more registered devices."
+    forbidden_synonyms: ["Release Bundle", "App Push"]
+    api_field_mapping: "deployment_id"
+
+  - term: "Workspace"
+    definition: "Top-level organizational container that holds devices, deployments, API keys, and team members."
+    forbidden_synonyms: ["Tenant", "Organization", "Account"]
+    api_field_mapping: "workspace_id"
