@@ -20,3 +20,6 @@
 # Content strategy and IA plans: the content lead approves structure before drafting.
 /plans/ @content-lead
 /docflow/strategy.yaml @content-lead
+
+# AI-assisted authoring controls
+/ai-authoring/ @peer-reviewer @technical-reviewer
