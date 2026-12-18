@@ -16,7 +16,8 @@ from sqlite3 import Error as SQLiteError
 
 import yaml
 
-from app.collection.service import run_github_collection
+from app.collection.service import run_configured_collection
+from app.configuration import DEFAULT_CONFIG_PATH, load_configuration
 from app.database.database import DEFAULT_DATABASE_PATH, connect
 from app.database.repository import get_release_window, list_release_windows
 
@@ -51,8 +52,14 @@ def main(argv=None) -> int:
     list_cmd = sub.add_parser("list-releases", help="List saved release windows")
     show_cmd = sub.add_parser("show-release", help="Inspect a saved release window")
     show_cmd.add_argument("version")
-    collect_cmd = sub.add_parser("collect", help="Collect GitHub records for a release")
+    collect_cmd = sub.add_parser(
+        "collect", help="Collect records from enabled sources for a release"
+    )
     collect_cmd.add_argument("--release", required=True, metavar="VERSION")
+    collect_cmd.add_argument(
+        "--source-config", type=Path, default=DEFAULT_CONFIG_PATH,
+        help="Collection sources YAML file",
+    )
 
     for command in (list_cmd, show_cmd, collect_cmd):
         command.add_argument("--database", type=Path, default=DEFAULT_DATABASE_PATH)
@@ -78,14 +85,15 @@ def main(argv=None) -> int:
 
     if a.cmd == "collect":
         try:
-            result = run_github_collection(
+            result = run_configured_collection(
+                configuration=load_configuration(a.source_config),
                 database_path=a.database,
                 release_version=a.release,
             )
-        except ValueError as error:
+        except (OSError, ValueError, yaml.YAMLError) as error:
             p.exit(1, f"{error}\n")
         print(json.dumps(result, indent=2))
-        return 0
+        return 0 if result["status"] == "completed" else 1
 
     cfg = yaml.safe_load(Path(a.config).read_text())
 

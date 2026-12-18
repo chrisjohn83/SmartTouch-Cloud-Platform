@@ -32,14 +32,26 @@ def test_release_cli_lists_and_shows_saved_window(tmp_path, capsys):
 def test_release_cli_passes_selected_version_to_collection(tmp_path, capsys, monkeypatch):
     database = tmp_path / "release_notes.db"
 
-    def fake_collect(*, database_path, release_version):
+    source_config = tmp_path / "sources.yaml"
+    configuration = {"sources": {"jira": {"enabled": True}}}
+
+    def fake_load(path):
+        assert path == source_config
+        return configuration
+
+    def fake_collect(*, configuration, database_path, release_version):
+        assert configuration == {"sources": {"jira": {"enabled": True}}}
         assert database_path == database
         assert release_version == "2026.11"
-        return {"run_id": 42, "collected": 1}
+        return {"run_id": 42, "collected": 1, "status": "completed"}
 
-    monkeypatch.setattr(cli, "run_github_collection", fake_collect)
+    monkeypatch.setattr(cli, "load_configuration", fake_load)
+    monkeypatch.setattr(cli, "run_configured_collection", fake_collect)
 
     assert cli.main(
-        ["collect", "--release", "2026.11", "--database", str(database)]
+        ["collect", "--release", "2026.11", "--database", str(database),
+         "--source-config", str(source_config)]
     ) == 0
-    assert json.loads(capsys.readouterr().out) == {"run_id": 42, "collected": 1}
+    assert json.loads(capsys.readouterr().out) == {
+        "run_id": 42, "collected": 1, "status": "completed",
+    }

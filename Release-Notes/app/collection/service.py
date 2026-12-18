@@ -5,10 +5,9 @@ from __future__ import annotations
 import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from sqlite3 import Connection
-from typing import Any, Callable
-from app.collection.windows import CollectionWindow, resolve_incremental_window
 from typing import Any, Callable, Iterable
 
 from app.collection.collectors.base import CollectedRecord, Collector
@@ -18,11 +17,9 @@ from app.collection.collectors.github import (
     fetch_merged_pull_requests,
 )
 
-from app.collection.collectors.github import (
-    fetch_known_issues,
-    fetch_merged_pull_requests,
-)
-from app.configuration import load_configuration
+from app.collection.collectors.jira import collect_configured_jira
+from app.collection.windows import CollectionWindow, resolve_incremental_window
+from app.configuration import enabled_sources, load_configuration
 from app.database.database import (
     DEFAULT_DATABASE_PATH,
     connect,
@@ -210,6 +207,19 @@ def run_github_collection(
 CollectionJob = Callable[[Connection, int, datetime, datetime], Counter[str]]
 
 
+def _collector_job(
+    source_name: str,
+    collect: Callable[..., Iterable[CollectedRecord]],
+) -> CollectionJob:
+    def collect_and_store(
+        connection: Connection, run_id: int, since: datetime, until: datetime
+    ) -> Counter[str]:
+        records = list(collect(since=since, until=until))
+        return store_collected_records(connection, run_id, source_name, records)
+
+    return collect_and_store
+
+
 def run_collection(
     collectors: dict[str, Collector],
     *,
@@ -221,23 +231,42 @@ def run_collection(
 ) -> dict[str, Any]:
     """Run explicitly selected collectors as one collection batch."""
 
-    def make_job(source_name: str, collector: Collector) -> CollectionJob:
-        def collect_and_store(
-            connection: Connection, run_id: int, since: datetime, until: datetime
-        ) -> Counter[str]:
-            records = list(collector.collect(since=since, until=until))
-            return store_collected_records(connection, run_id, source_name, records)
-
-        return collect_and_store
-
     return _run_collection(
         settings=configuration,
         source_jobs={
-            name: make_job(name, collector) for name, collector in collectors.items()
+            name: _collector_job(name, collector.collect)
+            for name, collector in collectors.items()
         },
         database_path=database_path,
         collection_until=collection_until,
         fixed_window=fixed_window,
+        release_version=release_version,
+    )
+
+
+def run_configured_collection(
+    *,
+    configuration: dict[str, Any],
+    database_path: Path = DEFAULT_DATABASE_PATH,
+    release_version: str,
+) -> dict[str, Any]:
+    """Collect a named release from its enabled source configuration."""
+    source_jobs: dict[str, CollectionJob] = {}
+    for name, config in enabled_sources(configuration).items():
+        if name == "github":
+            collect = GitHubCollector(config).collect
+        elif name == "jira":
+            collect = partial(collect_configured_jira, config)
+        else:
+            raise ValueError(f"No collector available for enabled source: {name}")
+        source_jobs[name] = _collector_job(name, collect)
+
+    return _run_collection(
+        settings=configuration,
+        source_jobs=source_jobs,
+        database_path=database_path,
+        collection_until=None,
+        fixed_window=None,
         release_version=release_version,
     )
 
