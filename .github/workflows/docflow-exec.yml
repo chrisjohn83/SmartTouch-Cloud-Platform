@@ -1,0 +1,71 @@
+name: docflow examples
+
+# Digest pick #2: run the documented examples and check what each page promises.
+#   API track:     every call to the local V2 API on changed or impacted pages runs against a
+#                  fresh reference service (Ubuntu runner, PowerShell 7 and curl).
+#   General track: blocks marked <!-- exec --> on changed or impacted pages run on a fresh
+#                  Windows runner, because the guides are written for Windows.
+# This workflow fails on a broken example. It is not yet one of docs-gate's required jobs;
+# add it there once the results have been calibrated on real PRs.
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "services/platform-api-v2/**"
+      - "docflow/exec.yaml"
+      - "docflow/execute.py"
+      - "docflow/impact_map.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docflow-exec-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-examples:
+    name: API examples against a fresh V2 service
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r docflow/requirements.txt
+      - name: Run the API examples
+        env:
+          BASE: origin/${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then scope=(--impacted-from "$BASE"); else scope=(); fi
+          python -m docflow exec --track api "${scope[@]}" --start-services --install \
+            --out "$GITHUB_STEP_SUMMARY" --json build/exec-api.json
+
+  general-procedures:
+    name: Guide procedures on a fresh Windows runner
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r docflow/requirements.txt
+      - name: Run the marked procedures
+        shell: pwsh
+        env:
+          BASE: origin/${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          $scope = @()
+          if ($env:EVENT -eq "pull_request") { $scope = @("--impacted-from", $env:BASE) }
+          python -m docflow exec --track general @scope --out "$env:GITHUB_STEP_SUMMARY" --json build/exec-general.json
+          exit $LASTEXITCODE

@@ -1,0 +1,74 @@
+# DITA-aligned Markdown rules (Lightweight DITA / MDITA style) for docflow.
+#
+# Pages stay Markdown for MkDocs, but each one is a DITA topic:
+#   - the H1 is the topic title
+#   - the first paragraph after the H1 is the short description (shortdesc)
+#   - each H2 maps to a DITA element, in DITA's order for that topic type
+#   - a task's procedure is ONE ordered list of steps, one action per step
+# The E-DITA eval checks these rules; `docflow plan map` writes a .ditamap per plan.
+
+shortdesc:
+  required: true
+  max_words: 50
+
+# Which DITA topic type each docflow profile (and page role) produces.
+profile_types:
+  api-how-to: task
+  user-guide: task
+  installation: task
+  configuration: task
+  deployment: task
+  tutorial: task
+  troubleshooting: troubleshooting
+  explanation: concept
+  api-reference: reference
+role_types:
+  overview: concept
+  reference: reference
+  explanation: concept
+  troubleshooting: troubleshooting
+
+types:
+  task:
+    # DITA 1.3 taskbody: (prereq | context | section)*, steps, result, tasktroubleshooting,
+    # example*, postreq*. Elements with the same `rank` may appear in any order;
+    # a page's H2s must never go back to a lower rank.
+    elements:
+      - {element: prereq, rank: 0, label: Prerequisites, repeat: true, match: "prerequisite|before you (begin|start|upgrade|uninstall|deploy)|requirements|supported platforms|access you need"}
+      - {element: context, rank: 0, label: Context, repeat: true, match: "^(goal|overview|about|context|background|when to|what you('|’)ll|what you will|why)"}
+      - {element: steps, rank: 1, label: Steps, match: "^(steps?|procedure|install|deploy|upgrade|uninstall|configure|checklist|set up|run)\\b"}
+      - {element: result, rank: 2, label: Result, match: "verif|validat|result|confirm|check|expected|health|smoke test"}
+      - {element: tasktroubleshooting, rank: 3, label: Troubleshooting, repeat: true, match: "troubleshoot|^roll ?back|^revert|^undo|if .* fails|common (errors|problems|issues)"}
+      - {element: example, rank: 4, label: Example, repeat: true, match: "^examples?\\b"}
+      - {element: postreq, rank: 5, label: Next steps, repeat: true, match: "next steps?|what('|’)s next|continue|related"}
+    steps:
+      max_steps: 12
+      single_list: true
+  concept:
+    elements: []          # free sections; no procedures
+    forbid_steps: true
+  reference:
+    elements: []          # free sections; tables and lists for properties
+    forbid_steps: true
+  troubleshooting:
+    elements:
+      - {element: condition, rank: 0, label: Symptom, match: "symptom|condition|problem|error|you see", repeat: true}
+      - {element: cause, rank: 1, label: Cause, match: "cause|why", repeat: true}
+      - {element: remedy, rank: 2, label: Resolution, match: "resolution|remedy|fix|solution|resolve", repeat: true}
+    cycle: true            # condition → cause → remedy may repeat as a group
+
+# Advice for H2s that don't map to an element, matched in order.
+unmapped_hints:
+  - {match: "^(method|option|alternative|approach)\\b", advice: "alternative methods belong in separate task topics, or in content tabs inside Steps"}
+  - {match: "how .* works|architecture|pipeline|overview of|concepts?", advice: "explanation belongs in a concept topic; summarise it in Context and link to it"}
+  - {match: "powershell|playground|portal|terminal|\\bcli\\b|\\bui\\b|browser", advice: "tool-specific sections fit content tabs inside Steps, or one task per tool"}
+  - {match: "^(test|try|stop|start|create|open|run|register|inspect|check)\\b", advice: "this reads like a step; make it a numbered step under Steps"}
+
+# Verbs a step's command may start with (after an optional "In X," or "On Y," phrase).
+imperative_verbs: [activate, add, apply, approve, build, call, change, check, choose, clear, click, clone,
+  close, commit, configure, confirm, connect, copy, create, delete, deploy, disable, download, edit,
+  enable, enter, expand, export, extract, fill, find, go, import, inspect, install, keep, list, log,
+  look, merge, monitor, move, navigate, note, open, paste, promote, pull, push, read, record, register,
+  reload, remove, rename, repeat, replace, restart, return, review, roll, run, save, select, send, set,
+  sign, start, stop, submit, switch, test, tick, type, uninstall, update, upgrade, use, verify, view,
+  wait, write]

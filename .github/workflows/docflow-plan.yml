@@ -1,0 +1,90 @@
+name: Docflow plan
+
+# Stage: IA Review (content strategy and information architecture). Started when a person
+# moves the Jira issue from "Brief Review" to "IA Review" after the SME merged the brief,
+# or by hand. Proposes plans/<KEY>.yaml from the brief and the output type's template, and
+# opens a PR whose description is the human review view. Reviewers correct the YAML in the
+# PR; docs-gate re-checks it and refreshes the review comment on every push. Merging the
+# approved plan, then moving Jira to "Drafting", starts the draft.
+
+on:
+  repository_dispatch:
+    types: [docflow-plan]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Jira issue key with an approved brief on main"
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: docflow-${{ github.event.client_payload.issue || inputs.issue }}
+
+jobs:
+  plan:
+    if: vars.DOCFLOW_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    env:
+      ISSUE: ${{ github.event.client_payload.issue || inputs.issue }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+    steps:
+      - name: Check the issue key
+        run: |
+          [[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "::error::Bad issue key: $ISSUE"; exit 1; }
+          echo "BRANCH=docflow/$ISSUE-plan" >> "$GITHUB_ENV"
+
+      - id: app-token
+        if: vars.DOCFLOW_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DOCFLOW_APP_ID }}
+          private-key: ${{ secrets.DOCFLOW_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token || github.token }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r docflow/requirements.txt
+
+      - name: Require an SME-approved brief
+        run: python -m docflow brief validate "$ISSUE" --require-ready
+
+      - name: Keep reviewers' edits
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "::notice::$BRANCH already exists. Review and edit that PR instead of regenerating it."
+            echo "EXISTS=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Propose the content strategy and IA
+        if: env.EXISTS != 'true'
+        run: |
+          git config user.name "docflow[bot]"
+          git config user.email "docflow-bot@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          python -m docflow plan new "$ISSUE" --out pr-body.md
+
+      - name: Open the IA review PR
+        if: env.EXISTS != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          git add "plans/$ISSUE.yaml"
+          git commit -m "docflow($ISSUE): propose content strategy and information architecture"
+          git push -u origin "$BRANCH"
+          gh pr create --head "$BRANCH" --base main \
+            --title "docflow($ISSUE): content strategy and IA for review" --body-file pr-body.md
+          echo "PR_URL=$(gh pr view "$BRANCH" --json url -q .url)" >> "$GITHUB_ENV"
+
+      - name: Update Jira
+        if: env.EXISTS != 'true'
+        run: |
+          python -m docflow jira comment "$ISSUE" --text "Content strategy and IA plan ready for review: $PR_URL"
