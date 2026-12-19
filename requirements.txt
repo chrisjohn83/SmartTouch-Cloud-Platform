@@ -1,0 +1,7 @@
+requests>=2.31
+PyYAML>=6.0
+anthropic>=0.40
+pytest>=8.0
+mkdocs-material
+mkdocs-macros-plugin
+mkdocs-with-pdf

@@ -1,6 +1,8 @@
 site_name: SmartTouch Cloud Platform
 site_url: https://chrisjohn83.github.io/SmartTouch-Cloud-Platform
-
+repo_url: https://github.com/chrisjohn83/SmartTouch-Cloud-Platform
+repo_name: chrisjohn83/SmartTouch-Cloud-Platform
+edit_uri: edit/main/docs/
 plugins:
   - search
 
@@ -26,6 +28,8 @@ theme:
     - navigation.tabs
     - navigation.sections
     - navigation.indexes
+    - content.action.edit
+    - content.action.view 
 
   palette:
     - scheme: default
@@ -114,6 +118,46 @@ extra_css:
   - assets/stylesheets/rag-ask.css
   - assets/stylesheets/api-version-selector.css
   - assets/stylesheets/api-mode.css
+
+extra:
+  api_base_url: "https://smarttouch.example"
+  cli_name: "stctl"
+  cli_version: "1.4.0"
+  analytics:
+    provider: google
+    property: !ENV GOOGLE_ANALYTICS_KEY
+    feedback:
+      title: Was this page helpful?
+      ratings:
+        - icon: material/emoticon-happy-outline
+          name: This page was helpful
+          data: 1
+          note: Thanks for your feedback!
+        - icon: material/emoticon-sad-outline
+          name: This page could be improved
+          data: 0
+          note: >-
+            Thanks for your feedback! Help us improve this page by
+            <a href="https://github.com:+{title}&body=Page:+{url}" target="_blank" rel="noopener">opening an issue on GitHub</a>.
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+plugins:
+  - search
+  - macros
+  - with-pdf:
+      author: SmartTouch Documentation Team
+      copyright: © 2026 SmartTouch Cloud Platform
+      cover_title: SmartTouch Cloud Platform Documentation
+      cover_subtitle: Developer Guide & API Integration Manual
+      output_path: pdf/smarttouch-cloud-docs.pdf
+      enabled_if_env: ENABLE_PDF_EXPORT
 
 extra_javascript:
   - https://unpkg.com/mermaid@10/dist/mermaid.min.js
