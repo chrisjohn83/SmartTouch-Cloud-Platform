@@ -86,10 +86,8 @@ jobs:
           args: --verbose --no-progress './docs/**/*.md' './openapi/**/*.yaml'
           fail: true
 
-      - name: Lint OpenAPI Specs & $ref Components (Redocly)
-        uses: redocly/redocly-cli-action@v1
-        with:
-          args: lint openapi/**/*.yaml --config=redocly.yaml
+     - name: Lint OpenAPI Specs & $ref Components (Redocly)
+        run: npx --yes @redocly/cli lint openapi/**/*.yaml --config=redocly.yaml
 
       - name: Sync & Run Vale (Google Developer Style Guide)
         uses: errata-ai/vale-action@v2
