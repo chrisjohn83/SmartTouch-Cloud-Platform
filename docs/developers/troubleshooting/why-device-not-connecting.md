@@ -185,7 +185,7 @@ Submit the CSR and install the signed certificate at `/etc/smarttouch/device.crt
 
 ---
 
-## Cann't reach the broker
+## Can't reach the broker
 
 ### Symptom: Broker connection fails
 
@@ -193,7 +193,7 @@ The agent is running and the certificate is valid, but agent logs show `connecti
 
 ### Analysis
 
-The device cann't establish the outbound WebSocket connection to the Remote Access Service broker. The broker URL is configured in `/etc/smarttouch/agent.yaml`.
+The device can't establish the outbound WebSocket connection to the Remote Access Service broker. The broker URL is configured in `/etc/smarttouch/agent.yaml`.
 
 **Check the broker URL in the agent configuration:**
 

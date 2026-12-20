@@ -230,7 +230,7 @@ curl -s -X DELETE \
 
 **Occurs at:** `POST /remote-access/sessions`.
 
-**Cause:** The request is valid but cann't be completed because the device agent isn't connected to the session broker. The device appears in the platform but isn't reachable.
+**Cause:** The request is valid but can't be completed because the device agent isn't connected to the session broker. The device appears in the platform but isn't reachable.
 
 **Fix:**
 

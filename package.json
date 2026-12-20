@@ -58,7 +58,7 @@
     "structured-source": "^4.0.0",
     "textlint-rule-helper": "^2.5.0",
     "textlint-util-to-string": "^3.3.4",
-    "trough": "^1.0.5",
+    "through": "^1.0.5",
     "unified": "^8.4.2",
     "unist-util-is": "^4.1.0",
     "unist-util-stringify-position": "^2.0.3",

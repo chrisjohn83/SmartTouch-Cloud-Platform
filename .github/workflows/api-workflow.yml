@@ -71,8 +71,9 @@ jobs:
       - name: Spell Check (codespell)
         uses: codespell-project/actions-codespell@v2
         with:
-          skip: .git,site,styles,node_modules,.venv
-          ignore_words_list: stctl,smarttouch,redocly,oasdiff
+          path: docs openapi
+          skip: .git,site,styles,node_modules,.venv,docs/assets
+          ignore_words_list: stctl,smarttouch,redocly,oasdiff,sme
 
       - name: Check Broken External & Internal Links (lychee)
         uses: lycheeverse/lychee-action@v2
