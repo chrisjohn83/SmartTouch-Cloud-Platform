@@ -1,0 +1,163 @@
+﻿name: SmartTouch Enterprise API Docs Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'services/**'
+      - 'openapi/**'
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'redocly.yaml'
+      - '.vale.ini'
+      - '.github/workflows/api-workflow.yml'
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  # =========================================================================
+  # PHASE 1: AUTO-DETECT CODE/PARAMETER CHANGES & UPDATE YAML (OPENCODE)
+  # =========================================================================
+  auto-sync-docs:
+    if: github.event_name == 'pull_request' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+
+      - name: Auto-Sync OpenAPI YAML & Guides with Code Diffs
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          CHANGED_FILES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- 'services/**' 'openapi/**')
+          if [ -n "$CHANGED_FILES" ]; then
+            npm install -g opencode-ai
+            opencode run "/phase1-authoring Inspect git diff against origin/${{ github.base_ref }} for changed files: $CHANGED_FILES. Update openapi/**/*.yaml using AGENTS.md, docs/glossary.yaml, and openapi/shared/components.yaml. Tag all additions with x-ai-generated: true."
+          else
+            echo "No backend service or OpenAPI contract changes detected."
+          fi
+
+      - name: Commit Enriched API Docs to PR Branch
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "docs(ai): auto-sync OpenAPI specs and reusable components with code changes"
+          file_pattern: "openapi/**/*.yaml docs/**/*.md"
+
+  # =========================================================================
+  # PHASE 2 (STAGES 1 & 2): SECURITY, SPELL/LINK CHECKS, STYLE & GOVERNANCE
+  # =========================================================================
+  validate-docs:
+    needs: auto-sync-docs
+    if: always() && (needs.auto-sync-docs.result == 'success' || needs.auto-sync-docs.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Dependencies
+        run: pip install pyyaml
+
+      - name: Secret & PII Scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Spell Check (codespell)
+        uses: codespell-project/actions-codespell@v2
+        with:
+          skip: .git,site,styles,node_modules,.venv
+          ignore_words_list: stctl,smarttouch,redocly,oasdiff
+
+      - name: Check Broken External & Internal Links (lychee)
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --verbose --no-progress './docs/**/*.md' './openapi/**/*.yaml'
+          fail: true
+
+      - name: Lint OpenAPI Specs & $ref Components (Redocly)
+        uses: redocly/redocly-cli-action@v1
+        with:
+          args: lint openapi/**/*.yaml --config=redocly.yaml
+
+      - name: Sync & Run Vale (Google Developer Style Guide)
+        uses: errata-ai/vale-action@v2
+        with:
+          files: docs/
+          sync: true
+
+      - name: Validate AI Frontmatter & Topic Classification
+        run: python scripts/validate_frontmatter.py
+
+  # =========================================================================
+  # PHASE 2 (STAGES 3 & 4): STRICT BUILD & HUMAN SIGN-OFF GUARDRAIL
+  # =========================================================================
+  build-and-verify:
+    needs: validate-docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install MkDocs & Reuse Plugins
+        run: pip install -r requirements.txt
+
+      - name: Sync Glossary to Terminology Page
+        run: python scripts/sync_glossary.py
+
+      - name: Build Web Help (Strict Mode)
+        run: mkdocs build --strict
+
+      - name: Verify Human Review Sign-Off (Merge Guardrail)
+        if: github.event_name == 'pull_request'
+        run: |
+          if grep -rnE "(x-ai-generated:\s*true|ai-generated:\s*true|status:\s*draft)" openapi/ docs/ --exclude-dir=_templates --exclude-dir=_snippets; then
+            echo "ERROR: Unreviewed AI drafts or 'status: draft' files remain. Review the PR preview, refine prose, set 'status: published', and remove AI flags before merging."
+            exit 1
+          fi
+
+  # =========================================================================
+  # PHASE 3 (STAGES 5 & 6): MULTI-FORMAT PRODUCTION RELEASE (WEB HELP + PDF)
+  # =========================================================================
+  deploy-production:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install WeasyPrint System Libraries & MkDocs Plugins
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 libffi-dev shared-mime-info
+          pip install -r requirements.txt
+
+      - name: Sync Glossary & Build Multi-Format Output (Web Help + PDF)
+        env:
+          ENABLE_PDF_EXPORT: "1"
+        run: |
+          python scripts/sync_glossary.py
+          mkdocs build --strict
+
+      - name: Deploy Web Help & PDF Manual to GitHub Pages
+        run: mkdocs gh-deploy --force
