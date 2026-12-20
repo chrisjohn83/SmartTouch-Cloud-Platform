@@ -19,9 +19,6 @@ permissions:
   pull-requests: write
 
 jobs:
-  # =========================================================================
-  # PHASE 1: AUTO-DETECT CODE/PARAMETER CHANGES & UPDATE YAML (OPENCODE)
-  # =========================================================================
   auto-sync-docs:
     if: github.event_name == 'pull_request' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
@@ -49,9 +46,6 @@ jobs:
           commit_message: "docs(ai): auto-sync OpenAPI specs and reusable components with code changes"
           file_pattern: "openapi/**/*.yaml docs/**/*.md"
 
-  # =========================================================================
-  # PHASE 2 (STAGES 1 & 2): SECURITY, SPELL/LINK CHECKS, STYLE & GOVERNANCE
-  # =========================================================================
   validate-docs:
     needs: auto-sync-docs
     if: always() && (needs.auto-sync-docs.result == 'success' || needs.auto-sync-docs.result == 'skipped')
@@ -86,7 +80,7 @@ jobs:
           args: --verbose --no-progress './docs/**/*.md' './openapi/**/*.yaml'
           fail: true
 
-     - name: Lint OpenAPI Specs & $ref Components (Redocly)
+      - name: Lint OpenAPI Specs & $ref Components (Redocly)
         run: npx --yes @redocly/cli lint openapi/**/*.yaml --config=redocly.yaml
 
       - name: Sync & Run Vale (Google Developer Style Guide)
@@ -98,9 +92,6 @@ jobs:
       - name: Validate AI Frontmatter & Topic Classification
         run: python scripts/validate_frontmatter.py
 
-  # =========================================================================
-  # PHASE 2 (STAGES 3 & 4): STRICT BUILD & HUMAN SIGN-OFF GUARDRAIL
-  # =========================================================================
   build-and-verify:
     needs: validate-docs
     runs-on: ubuntu-latest
@@ -130,9 +121,6 @@ jobs:
             exit 1
           fi
 
-  # =========================================================================
-  # PHASE 3 (STAGES 5 & 6): MULTI-FORMAT PRODUCTION RELEASE (WEB HELP + PDF)
-  # =========================================================================
   deploy-production:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: build-and-verify
