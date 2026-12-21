@@ -1,0 +1,13 @@
+
+release: "release-1"
+assigned_writer: "chris"
+status: "in-discovery"
+
+sources:
+  jira_jql: 'labels = "release-1" AND labels = "docs-required" AND assignee = "chris"'
+  confluence_labels:
+    - "release-1"
+    - "prd"
+  sharepoint_links:
+    - title: "SmartTouch Cloud Platform R1 Architecture & API Scope"
+      url: "https://sharepoint.com"

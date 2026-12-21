@@ -1,0 +1,39 @@
+name:Scheduled Documentation Freshness Audit
+
+on:
+  schedule:
+    - cron: '0 9 1 * *'   # Runs on the 1st of every month at 09:00 UTC
+  workflow_dispatch:       # Allows manual trigger anytime from GitHub Actions tab
+
+permissions:
+  issues: write
+  contents: read
+jobs:
+  audit-freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Run Freshness Check
+        id: check
+        run: |
+          REPORT=$(python scripts/check_freshness.py)
+          echo "$REPORT"
+          if echo "$REPORT" | grep -q "Overdue Documentation Review Report"; then
+            echo "has_overdue=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Open Freshness Audit Issue if Overdue
+        if: steps.check.outputs.has_overdue == 'true'
+        uses: peter-evans/create-issue-from-file@v5
+        with:
+          title: "[Freshness Audit]: Scheduled Documentation Review Required"
+          content-filepath: .github/ISSUE_TEMPLATE/doc-request.yml
+          labels: docs-required, freshness-audit

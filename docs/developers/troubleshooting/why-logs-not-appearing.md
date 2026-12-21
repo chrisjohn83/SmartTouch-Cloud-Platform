@@ -158,7 +158,7 @@ The fix depends on the cause identified above:
 
 `stctl logs` returns results but the same logs do not appear in Grafana's Explore view or in a Loki panel.
 
-### Resoultion steps
+### Resolution steps
 
 **1. Incorrect Loki data source or label selector.**
 

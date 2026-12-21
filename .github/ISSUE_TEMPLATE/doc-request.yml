@@ -1,0 +1,54 @@
+
+name: Documentation Request
+description: Submit a new API, V1-to-V2 migration, or feature documentation request for Phase 0 intake.
+title: "[Docs]: "
+labels: ["docs-required", "phase-0-intake"]
+body:
+  - type: input
+    id: release
+    attributes:
+      label: Target Release Tag
+      description: Release identifier used to group Jira, Confluence, and SharePoint artifacts (for example, release-1).
+      placeholder: release-1
+    validations:
+      required: true
+
+  - type: input
+    id: assigned_writer
+    attributes:
+      label: Assigned Technical Writer
+      placeholder: chris
+    validations:
+      required: true
+
+  - type: dropdown
+    id: doc_type
+    attributes:
+      label: Primary Deliverable Type
+      options:
+        - API Reference (OpenAPI YAML)
+        - Task / Quickstart Guide
+        - Conceptual / Architecture Guide
+        - V1 to V2 Migration Guide
+    validations:
+      required: true
+
+  - type: textarea
+    id: sources
+    attributes:
+      label: Source Artifacts (Jira, Confluence, SharePoint)
+      description: Paste links to Jira user stories, Confluence PRDs/ADRs, and SharePoint specs.
+      placeholder: |
+        - Jira: ST-101, ST-102
+        - Confluence PRD: https://...
+        - SharePoint Spec: https://...
+    validations:
+      required: true
+
+  - type: input
+    id: smes
+    attributes:
+      label: Assigned SMEs / Reviewers
+      placeholder: "@backend-lead @product-owner"
+    validations:
+      required: true

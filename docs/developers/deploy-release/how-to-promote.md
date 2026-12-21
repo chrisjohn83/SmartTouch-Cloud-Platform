@@ -167,7 +167,7 @@ Promotion is complete when:
 
 Check the Actions workflow run in GitHub. Common causes: the image for the tag doesn't exist in Harbor, or the vulnerability scan failed. Rebuild and push the image, then re-push the tag.
 
-### Approver cann't find the pull request**
+### Approver can't find the pull request**
 
 The PR is opened against the `prod` branch in the same repository. Check the Pull Requests tab filtered by `base: prod`.
 

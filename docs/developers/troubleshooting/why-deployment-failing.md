@@ -71,7 +71,7 @@ remote-access-service-78d4b-lx9rp   ImagePullBackOff   0          3m
 
 ### Diagnosis
 
-The cluster cann't pull the container image from Harbor. Possible causes:
+The cluster can't pull the container image from Harbor. Possible causes:
 
 1. The image tag doesn't exist in Harbor—The build pipeline failed or the tag wasn't pushed.
 2. Harbor credentials stored in the cluster are expired or incorrect.
